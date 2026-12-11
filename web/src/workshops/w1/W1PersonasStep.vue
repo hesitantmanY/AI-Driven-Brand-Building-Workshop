@@ -86,6 +86,36 @@ function onPersonaToggle(index, open) {
   if (open) openPersona.value = index
   else if (openPersona.value === index) openPersona.value = null
 }
+
+/* 画像摘要（可选）：AI 生成一次、用户可改；AiContext 的画像节优先用它，
+   这样「前 8 条」上限之外的画像也能进上下文。 */
+const summaryBox = ref(null)
+const summaryBtn = ref(null)
+const personaSummary = computed(() => String(store.data.personaSummary || ''))
+const summaryMadeFrom = computed(() => Number(store.data.personaSummaryCount) || 0)
+const summaryStale = computed(() => personaSummary.value.trim() !== ''
+  && summaryMadeFrom.value > 0
+  && summaryMadeFrom.value !== personas.value.length)
+
+function setSummary(event) {
+  store.setPersonaSummary(event.target.value)
+  notifyChange()
+}
+
+async function generateSummary() {
+  if (typeof window.Work1?.generatePersonaSummary !== 'function') {
+    window.showToast?.('AI 服务未就绪')
+    return
+  }
+  await window.Work1.generatePersonaSummary(summaryBtn.value, summaryBox.value)
+  // runtime 直接写了 state.work1，facade 要重新 hydrate 才能看到（不 re-mount，避免销毁按钮）
+  store.hydrate(window.__gbw?.getState?.()?.work1)
+}
+
+function clearSummary() {
+  store.clearPersonaSummary()
+  notifyChange()
+}
 </script>
 
 <template>
@@ -221,6 +251,28 @@ function onPersonaToggle(index, open) {
             <span class="pa-plus">+</span>
           </span>
         </button>
+      </div>
+
+      <div class="persona-summary">
+        <h4>画像摘要（可选）</h4>
+        <p class="persona-summary-hint">
+          AI 按钮默认只带前 8 个画像。生成摘要后，摘要会覆盖全部画像并优先送进上下文，可继续手改。
+        </p>
+        <div ref="summaryBox"></div>
+        <textarea
+          class="persona-summary-input sbu-input"
+          rows="4"
+          :value="personaSummary"
+          placeholder="点「生成画像摘要」，或直接手写一段覆盖全部画像的摘要"
+          @input="setSummary"
+        ></textarea>
+        <p v-if="summaryStale" class="persona-summary-stale">
+          这段摘要基于 {{ summaryMadeFrom }} 个画像生成，现在有 {{ personas.length }} 个，建议重新生成。
+        </p>
+        <div class="row persona-summary-actions">
+          <button ref="summaryBtn" class="persona-summary-btn" type="button" @click="generateSummary">生成画像摘要</button>
+          <button v-if="personaSummary" class="persona-summary-clear" type="button" @click="clearSummary">清除摘要</button>
+        </div>
       </div>
     </section>
   </div>

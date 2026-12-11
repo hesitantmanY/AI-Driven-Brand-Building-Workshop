@@ -1,6 +1,6 @@
 const RUNTIME_SCRIPTS = [
-  '/core-runtime.js?v=4',
-  '/lib/ai_context.js?v=50006',
+  '/core-runtime.js?v=6',
+  '/lib/ai_context.js?v=50008',
   '/lib/json_extract.js?v=3',
   '/lib/schema_check.js?v=1',
   '/lib/call_json_strict.js?v=1',
@@ -19,7 +19,7 @@ const RUNTIME_SCRIPTS = [
   '/lib/demomenu.js?v=1',
   '/lib/history.js?v=2',
   '/lib/export_menu.js?v=2',
-  '/workshop1.js?v=50044',
+  '/workshop1.js?v=50045',
   '/workshop2.js?v=50023',
   '/workshop3.js?v=50023',
   '/workshop4.js?v=50033',

@@ -331,12 +331,40 @@ window.addEventListener('pagehide', ()=>{
 const API = {
   config(){ return state.settings.api; },
 
+  // AI 上下文超预算提示（2026-12-12）：digest 整节丢掉 / 截断的节原先只写进 system prompt，
+  // 用户默认看不到。这里在真正发送前用同一入口（showToast 显式 warning 档）提示一次。
+  // 去重按 Runner 任务：一次点击 = 一个任务 = 提示一次；任务内的循环调用（逐题合成调研、
+  // 多市场评分、多单元流水线）不会刷屏；换个任务（再次点击）会重新提示。
+  // 做成 API 的方法而不是模块级函数：有测试只 eval 这个对象字面量，模块级函数不在其作用域。
+  _notifyOmitted(messages){
+    try{
+      const om = (messages && messages.__aiOmitted) || [];
+      const tr = (messages && messages.__aiTruncated) || [];
+      if(!om.length && !tr.length) return;
+      const sig = om.join('|') + '#' + tr.join('|');
+      const task = (typeof Runner!=='undefined' && Runner && Runner.current) || null;
+      if(task && typeof WeakMap==='function' && typeof Set==='function'){
+        const store = this._omittedSeen || (this._omittedSeen = new WeakMap());   // task → Set(签名)
+        let seen = store.get(task);
+        if(!seen){ seen = new Set(); store.set(task, seen); }
+        if(seen.has(sig)) return;
+        seen.add(sig);
+      }
+      const clean = x => String(x).replace(/（work\d+）$/, '');
+      const parts = [];
+      if(om.length) parts.push('本次未看到：' + om.map(clean).join('、'));
+      if(tr.length) parts.push('只看到一部分：' + tr.map(clean).join('、'));
+      showToast('AI 上下文超预算，' + parts.join('；'), 4200, 'warning');
+    }catch(_){}
+  },
+
   // All LLM traffic goes through the local backend proxy — the API key
   // never reaches the browser. Backend returns the provider response plus
   // a normalized `_text` field with the extracted content.
   async call(messages, opts={}){
     if(state && state.meta && (state.meta.isDemo || state.meta.demoCase)) throw new Error('案例浏览中，不可调用 AI'); // BIZ02
     if(this._blockMessagesNoContext(messages, opts.contextContainer)) throw this._noContextError();
+    this._notifyOmitted(messages);
     // 连接失败（服务未启动）与 provider 报错分开：前者只有一条 notice 有意义。
     let res;
     try{
@@ -369,6 +397,7 @@ const API = {
   async callJson(messages, opts={}){
     if(state && state.meta && (state.meta.isDemo || state.meta.demoCase)) throw new Error('案例浏览中，不可调用 AI'); // BIZ02
     if(this._blockMessagesNoContext(messages, opts.contextContainer)) throw this._noContextError();
+    this._notifyOmitted(messages);
     const opts2={...opts};
     const provider=this.config().provider, model=this.config().model;
     const mode=(typeof Providers!=='undefined' && Providers.getMode)
@@ -564,6 +593,7 @@ const API = {
     if(useManual){
       // Manual mode: copy prompt, paste result. No background process, no Runner.
       const promptText = prebuiltMessages || (typeof buildPrompt==='function' ? buildPrompt() : buildPrompt);
+      this._notifyOmitted(promptText);   // 手动模式不发请求，但用户照样要知道 AI 少看了材料
       const fullPrompt = Array.isArray(promptText) ? promptText.map(m=>m.content).join('\n\n') : String(promptText);
       API.manualBox(container, fullPrompt, (parsed, raw)=>{
         if(isCurrent())onResult(parsed, raw, 'manual');

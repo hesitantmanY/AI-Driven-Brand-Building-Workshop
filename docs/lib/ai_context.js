@@ -18,12 +18,17 @@
    AiContext.fewShotText(key)                 → text|''
    AiContext.estimateTokens(text)             3 字符/token（同 file_context.js）
    AiContext.tr(text, chars)                  字符级截断（超长加 …）
-   AiContext.digest(workId, cfg)              → {text, tokens, omitted, key}
+   AiContext.digest(workId, cfg)              → {text, tokens, omitted, truncated, key}
        cfg: {sections:[names], state?}
        会话内按「上游 state 指纹 + 选中节」缓存，返回稳定共享前缀。
-       护栏：总上限 ≈1000 tokens；超限按 priority 丢节并注明「已省略」。
-   AiContext.buildPrompt({workId, sections, system, instruction, fewShot, state})
-       → messages：[system + 共享 digest] (+few-shot) + [按钮指令]，稳定前缀在前
+       护栏：总上限 ≈1000 tokens；按 priority 装填，装不下的节先按行截断到剩余预算
+       （进 truncated），剩余预算不足 MIN_TAIL_TOKENS 才整节丢弃（进 omitted），两者都注明。
+   AiContext.buildPrompt({workId, sections, system, instruction, fewShot, stable, state})
+       → messages：[system + 共享 digest] (+stable) (+few-shot) + [按钮指令]，稳定前缀在前
+       stable：同一次运行里对所有调用都不变的大块资料（如合成调研的 RAG 参考资料）。
+       必须排在逐次变化的 instruction 之前，否则每个调用都要把同一份资料重新计费一遍。
+       messages.__aiNeeds() → {workId, sections}；messages.__aiOmitted / __aiTruncated
+       → 整节丢弃 / 被截断的节标签数组（不可枚举，不进 JSON 请求体），供 UI 点击时提示。
    AiContext.mountSettings(container, cfg)    「消息设置」折叠区（默认收起）
        cfg: {workId, needs:[], fewShotKey:null, preview:()=>({system,instruction})}
        → handle {current():{sections, fewShot}, reset()}
@@ -33,6 +38,7 @@
  'use strict';
 
  const DIGEST_TOKEN_CAP = 1000;
+ const MIN_TAIL_TOKENS = 30;   // 剩余预算不足这么多就别塞半截内容，整节丢
 
  // workId -> [{name,label,priority,get}]
  const REGISTRY = {};
@@ -104,42 +110,83 @@
    const hit = cache.get(key);
    if(hit) return { ...hit, key };
 
-   // 护栏：按优先级装填，超出 ≈1000 tokens 的节丢弃并注明已省略。
+   // 护栏（2026-12-12 改为优雅降级）：按 priority 装填；装不下的节先按行截断到剩余预算，
+   // 剩余不足 MIN_TAIL_TOKENS 才整节丢弃——整节丢一个低优先节等于让 AI 彻底看不到那部分
+   // 上游材料，截断至少保留了它的开头与结构。副作用：被截断的节会吃掉剩余预算，排在它
+   // 后面的更小节可能因此整节丢（这是 priority 语义：宁可留高优先节的开头）。
    const kept = [];
    const omitted = [];
+   const truncated = [];
    let used = 0;
    for(const s of secs){
      const txt = materialize(s, st);
      if(!txt.trim()) continue;
-     const block = '## ' + (s.label || s.name) + '\n' + txt;
-     const t = estimateTokens(block);
-     if(used + t > DIGEST_TOKEN_CAP){
+     const head = '## ' + (s.label || s.name) + '\n';
+     const full = head + txt;
+     const t = estimateTokens(full);
+     if(used + t <= DIGEST_TOKEN_CAP){
+       kept.push(full);
+       used += t;
+       continue;
+     }
+     const roomChars = (DIGEST_TOKEN_CAP - used - estimateTokens(head) - MIN_TAIL_TOKENS) * 3;
+     const part = [];
+     let acc = 0;
+     if(roomChars > 0){
+       for(const line of txt.split('\n')){
+         if(acc + line.length + 1 > roomChars){
+           // 第一行就装不下（整段型节：指标、洞察这类单行内容）→ 退到字符级截断，
+           // 否则按行边界永远截不动，等于白改。
+           if(!part.length) part.push(tr(line, Math.max(1, roomChars - 1)));
+           break;
+         }
+         part.push(line);   // 多行节按行边界截断：列表不切成半句
+         acc += line.length + 1;
+       }
+     }
+     if(!part.length){
        omitted.push(s.label || s.name);
        continue;
      }
+     const block = head + part.join('\n') + '\n…（本节超预算，已截断）';
      kept.push(block);
-     used += t;
+     truncated.push(s.label || s.name);
+     used += estimateTokens(block);
    }
    let text = '';
    if(kept.length){
      text = '【上游上下文（只读参考，字段已截断）】\n' + kept.join('\n\n');
+     if(truncated.length) text += '\n\n[已截断（超出上下文预算）：' + truncated.join('、') + ']';
      if(omitted.length) text += '\n\n[已省略（超出上下文预算）：' + omitted.join('、') + ']';
    }
-   const entry = { text, tokens: estimateTokens(text), omitted };
+   const entry = { text, tokens: estimateTokens(text), omitted, truncated };
    cache.set(key, entry);
    return { ...entry, key };
  }
 
  // messages：稳定前缀在前 → 命中提供商自动 prompt 缓存。
- function buildPromptCore({ workId, sections: secNames, system, instruction, fewShot, state: st }){
+ function buildPromptCore({ workId, sections: secNames, system, instruction, fewShot, stable, state: st }){
    const dg = digest(workId, { sections: secNames || [], state: st });
    let sys = String(system || '');
    if(dg.text) sys += '\n\n' + dg.text;
    const messages = [{ role: 'system', content: sys }];
+   // stable（2026-12-12）：同一次运行里对所有调用都不变的大块资料。放在 instruction 之前
+   // 才能命中提供商的 prompt 缓存（它们只认稳定前缀）；放在 user 尾部则每个调用重算一遍。
+   if(stable) messages.push({ role: 'system', content: String(stable) });
    const fs = fewShotText(fewShot);
    if(fs) messages.push({ role: 'system', content: '格式示例（仅参考格式，勿照抄内容）：\n' + fs });
    messages.push({ role: 'user', content: String(instruction || '') });
-   return tagMessages(messages, { workId, sections: secNames || [] });
+   const out = tagMessages(messages, { workId, sections: secNames || [] });
+   // 被预算护栏整节丢掉 / 截断的节随 messages 传给调用方（不可枚举 → 不进 JSON 请求体）。
+   // 这些提示原先只写进 system prompt，用户默认看不到；调用方据此在点击时提示。
+   try{
+     Object.defineProperty(out, '__aiOmitted', { value: (dg.omitted || []).slice(), enumerable: false, configurable: true });
+     Object.defineProperty(out, '__aiTruncated', { value: (dg.truncated || []).slice(), enumerable: false, configurable: true });
+   }catch(_){
+     out.__aiOmitted = (dg.omitted || []).slice();
+     out.__aiTruncated = (dg.truncated || []).slice();
+   }
+   return out;
  }
 
  function messagesToText(messages){
@@ -415,10 +462,43 @@ registerFewShot('work5.4pTable', [
  SEC.personas = { name:'personas', label:'客户画像（work1）', priority:3, get(st){
    const ps = st?.work1?.personas || [];
    if(!ps.length) return '';
-   return ps.map(p=>'- ' + (p.name||'') + (p.region ? '（' + p.region + '）' : '') +
-     '：痛点 ' + tr((Array.isArray(p.painPoints)?p.painPoints.join('；'):p.painPoints)||'', 120) +
-     '；价值观 ' + tr((Array.isArray(p.values)?p.values.join('；'):p.values)||'', 60) +
-     (p.quote ? '；原话 ' + tr(p.quote, 60) : '')).join('\n');
+   // 画像摘要（2026-12-12）：用户生成/编辑过的摘要优先——它覆盖全部画像，比下面的
+   // 「前 8 条」更全。摘要本身也必须有界，否则刚堵住的溢出洞又开了。
+   const sum = String(st?.work1?.personaSummary || '').trim();
+   if(sum){
+     const madeFrom = Number(st?.work1?.personaSummaryCount) || 0;
+     const stale = (madeFrom && madeFrom !== ps.length)
+       ? '（该摘要基于 ' + madeFrom + ' 个画像生成，当前已变为 ' + ps.length + ' 个，建议重新生成）'
+       : '';
+     return '画像摘要（共 ' + ps.length + ' 个画像）' + stale + '：\n' + tr(sum, 1100);
+   }
+   // 预算护栏（2026-12-12）：digest() 对超 ≈1000 token 的节最多按行截断、装不下就整节丢，
+   // 所以每节必须自带上限。本节原先既不限条数也不限总长：画像一多（10 条 ≈ 870 token）
+   // 就会在 W3 六个 AI 按钮中的五个里整节消失。8 条 × 每条 ~170 字 ≈ 460 token。
+   // 排序（2026-12-12）：被场景引用的画像先出——它们走过 4×4 感知价值矩阵（有利益/成本/
+   // 决定性短板证据），是 W3 场景/痛点/卖点最需要的；手工补的、没进场景的排后面。
+   // sort 稳定：组内保持创建顺序；老档案没有 id 的画像按未引用处理，退化成原顺序。
+   const linked = new Set((st?.work1?.scenarios || []).flatMap(s => s.personaIds || []));
+   const ordered = ps.slice().sort((a, b) => (linked.has(b.id) ? 1 : 0) - (linked.has(a.id) ? 1 : 0));
+   const lines = ordered.slice(0, 8).map(p=>'- ' + (p.name||'') + (p.region ? '（' + p.region + '）' : '') +
+     '：痛点 ' + tr((Array.isArray(p.painPoints)?p.painPoints.join('；'):p.painPoints)||'', 80) +
+     '；价值观 ' + tr((Array.isArray(p.values)?p.values.join('；'):p.values)||'', 40) +
+     (p.quote ? '；原话 ' + tr(p.quote, 40) : ''));
+   // 逐条装填到 1100 字：不能先 join 再 tr——那样会在某一条中间切断，
+   // 而说明里的条数必须与实际送出的条数一致（模型据此判断清单不全）。
+   const kept = [];
+   let used = 0;
+   for(const line of lines){
+     if(used + line.length + 1 > 1100) break;
+     kept.push(line);
+     used += line.length + 1;
+   }
+   // 未展开的列出名字而不只是总数：模型至少知道还有谁没看到。
+   const rest = ordered.slice(kept.length).map(p => p.name || '未命名');
+   const tail = ps.length > kept.length
+     ? '\n（共 ' + ps.length + ' 个画像，仅列前 ' + kept.length + ' 个；未展开：' + rest.join('、') + '）'
+     : '';
+   return kept.join('\n') + tail;
  }};
  SEC.insights = { name:'insights', label:'调研洞察（work1）', priority:6, get(st){
    return tr(st?.work1?.analysis?.insights || '', 300);
@@ -479,11 +559,13 @@ registerFewShot('work5.4pTable', [
  SEC.positioning = { name:'positioning', label:'定位与主张（work3）', priority:1, get(st){
    const w3 = st?.work3 || {};
    const p = w3.proposition || {}, id = w3.identity || {};
+   // 预算护栏（2026-12-12）：本节在 work3 / work5 是 priority 1（最先装填），
+   // 原先三个字段都不截断——一段长定位句就能把后面的场景、痛点地图、入选卖点挤出预算。
    return [
-     p.chosenValueText ? '价值主张：' + p.chosenValueText : '',
-     p.positioningStatement ? '定位句：' + p.positioningStatement : '',
-     id.chosenSlogan ? 'Slogan：' + id.chosenSlogan : '',
-     id.mbti ? 'MBTI：' + id.mbti + ' ' + (id.personalityTraits||[]).join('/') : ''
+     p.chosenValueText ? '价值主张：' + tr(p.chosenValueText, 160) : '',
+     p.positioningStatement ? '定位句：' + tr(p.positioningStatement, 200) : '',
+     id.chosenSlogan ? 'Slogan：' + tr(id.chosenSlogan, 80) : '',
+     id.mbti ? 'MBTI：' + id.mbti + ' ' + tr((id.personalityTraits||[]).join('/'), 80) : ''
    ].filter(Boolean).join('\n');
  }};
  SEC.differentiators = { name:'differentiators', label:'入选卖点（work3）', priority:3, get(st){
@@ -506,12 +588,15 @@ SEC.route4 = { name:'route', label:'路径与政企关系（work4）', priority:
     export:'直接出口', licensing:'授权许可', franchise:'特许加盟', 'contract-mfg':'合同制造',
     jv:'合资', acquisition:'并购', greenfield:'绿地自建'
   }[r.entryMode] || r.entryMode || '';
+  // 预算护栏（2026-12-12）：本节是 work4 的 priority 1（最先装填），原先全字段不截断，
+  // 政企关系写长就把 4P 表单（priority 2–5）整节挤出预算。W4 自己的步级 prompt 仍会经
+  // Work4.summaryText('route') 内联完整政企关系，这里截断只影响共享摘要。
   return [
     r.scope ? '市场范围：' + (r.scope === 'domestic' ? '国内市场' : '出海/跨国') : '',
-    r.oemType ? '微笑曲线位置：' + r.oemType : '',
-    entry ? '进入模式：' + entry : '',
-    (r.light || []).length ? '出海姿态：' + r.light.join('、') : '',
-    r.politicalPower ? '政企关系 / 准入许可 / 合规要点：' + r.politicalPower : ''
+    r.oemType ? '微笑曲线位置：' + tr(r.oemType, 40) : '',
+    entry ? '进入模式：' + tr(entry, 40) : '',
+    (r.light || []).length ? '出海姿态：' + tr((r.light||[]).join('、'), 120) : '',
+    r.politicalPower ? '政企关系 / 准入许可 / 合规要点：' + tr(r.politicalPower, 300) : ''
   ].filter(Boolean).join('\n');
 }};
  SEC.product4 = { name:'product', label:'产品（work4）', priority:2, get(st){

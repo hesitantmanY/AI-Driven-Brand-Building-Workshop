@@ -191,7 +191,7 @@ function parseOldEdgesText(text) {
 }
 
 export const useWork1Store = defineStore('work1', () => {
-  const data = reactive({ sbu: emptySbu(), environment: emptyEnvironment(), personas: [], metrics: emptyMetrics() })
+  const data = reactive({ sbu: emptySbu(), environment: emptyEnvironment(), personas: [], metrics: emptyMetrics(), personaSummary: '', personaSummaryCount: 0 })
   let competitorProxy = null
   const personaTagProxies = new Map()
   const valuesTagProxies = new Map()
@@ -229,6 +229,12 @@ export const useWork1Store = defineStore('work1', () => {
       data.personas = []
       if (slice) slice.personas = data.personas
     }
+    // 画像摘要（2026-12-12）：顶层标量，hydrate 只是拷贝，必须同步回 liveSlice 才算落盘。
+    if (typeof data.personaSummary !== 'string') {
+      data.personaSummary = ''
+      if (slice) slice.personaSummary = ''
+    }
+    data.personaSummaryCount = Number(data.personaSummaryCount) || 0
     if (!Array.isArray(data.scenarios)) {
       data.scenarios = []
       if (slice) slice.scenarios = data.scenarios
@@ -758,6 +764,27 @@ export const useWork1Store = defineStore('work1', () => {
     return true
   }
 
+  /* ---------- 画像摘要（1.3，可选） ---------- */
+
+  function setPersonaSummary(value) {
+    const text = String(value ?? '')
+    data.personaSummary = text
+    if (liveSlice) liveSlice.personaSummary = text
+    save()
+    return true
+  }
+
+  function clearPersonaSummary() {
+    data.personaSummary = ''
+    data.personaSummaryCount = 0
+    if (liveSlice) {
+      liveSlice.personaSummary = ''
+      liveSlice.personaSummaryCount = 0
+    }
+    save()
+    return true
+  }
+
   /* ---------- Analysis (1.6 综合洞察) ---------- */
 
   function setAnalysisInsights(value) {
@@ -1050,5 +1077,6 @@ export const useWork1Store = defineStore('work1', () => {
     applyRecommendationsDraft,
     addScenario, setScenarioField, setScenarioMatrixField, toggleScenarioPersona, addPersona,
     applyPersonaDraftVersion,
+    setPersonaSummary, clearPersonaSummary,
   }
 })

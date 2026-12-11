@@ -71,6 +71,10 @@ Work1.defaultData = () => ({
   scenarios: [
     // { id, name, personaIds:[], benefits:{usage,service,staff,image}, costs:{monetary,time,energy,psychic}, anchor, decisiveGap }
   ],
+  // 画像摘要（可选，2026-12-12）：AI 一次生成、用户可改；AiContext 的画像节优先用它，
+  // 「前 8 条」上限之外的画像因此也能进上下文。personaSummaryCount 只用于过期提示。
+  personaSummary: '',
+  personaSummaryCount: 0,
   //  品牌资产指标体系（Step 4：CBBE 4 层骨架，AI 起草；自评 1-10，实测调研回填）
   metrics: {
     dimensions: [],   // AI 起草 / 模板点选生成；{id, name, secondaries:[{id, name, measure, selfScore, actual}]}
@@ -2594,6 +2598,41 @@ Work1.runSurvey = async function(button){
     autosave(); Work1.rerender('survey');
   }
 };
+// 画像摘要（2026-12-12）：把全部画像压成一段 ≤600 字的摘要存进 state，用户可改。
+// AiContext 的画像节优先用摘要——「前 8 条」上限之外的画像因此也能进上下文。
+// 不在 onResult 里 rerender：那会在 Runner 收尾前销毁按钮；由 Vue 侧重新 hydrate。
+Work1.generatePersonaSummary = function(btn, container){
+  if(state.meta?.isDemo || state.meta?.demoCase){ showToast('案例浏览中，不可用 AI'); return Promise.resolve(); }
+  const ps = (state.work1.personas || []).slice();
+  if(!ps.length){ showToast('请先添加客户画像'); return Promise.resolve(); }
+  const isCurrent = (typeof API._workspaceGuard === 'function') ? API._workspaceGuard() : () => true;
+  const lines = ps.map(p => '- ' + (p.name||'') + (p.region ? '（' + p.region + '）' : '') +
+    (p.occupation ? ' · ' + p.occupation : '') +
+    '：痛点 ' + String(p.painPoints||'').slice(0, 120) +
+    '；价值观 ' + String(Array.isArray(p.values) ? p.values.join('；') : (p.values||'')).slice(0, 60) +
+    (p.quote ? '；原话 ' + String(p.quote).slice(0, 60) : ''));
+  const sys = '你是用户研究主管。把给定的全部客户画像压缩成一段摘要，供后续工作坊的 AI 按钮直接引用。';
+  const ins = '全部客户画像（共 ' + ps.length + ' 个）：\n' + lines.join('\n').slice(0, 6000) +
+    '\n\n要求：每个画像一行，格式「编号（地区·职业）：核心痛点；价值观」；保留能区分画像的差异点，' +
+    '不要合并不同画像，不要编造画像里没有的信息；总长不超过 600 字。' +
+    '只输出摘要正文，不要标题、不要 JSON、不要解释。';
+  const buildPrompt = () => (typeof AiContext !== 'undefined' && AiContext.buildPrompt)
+    ? AiContext.buildPrompt({ workId:'work1', sections:['sbu'], system:sys, instruction:ins })
+    : [{ role:'system', content:sys }, { role:'user', content:ins }];
+  return API.aiButton({
+    button: btn, container, jsonMode:false, label:'生成画像摘要', buildPrompt,
+    onResult: (r, raw) => {
+      if(!isCurrent()) return;
+      const text = String(typeof r === 'string' ? r : (raw || '')).trim();
+      if(!text){ showToast('AI 未返回摘要'); return; }
+      state.work1.personaSummary = text;
+      state.work1.personaSummaryCount = ps.length;
+      autosave();
+      showToast('画像摘要已生成，可继续修改');
+    }
+  });
+};
+
 Work1.askPersona = function(persona, questions, fewShot, rag){
   const qBlock = questions.map((q,i)=>{
     const a=Array.isArray(q.anchors)&&q.anchors.length===5?q.anchors:LIKERT5;
@@ -2605,14 +2644,19 @@ Work1.askPersona = function(persona, questions, fewShot, rag){
     `画像：${persona.name}\n年龄：${persona.age}\n职业：${persona.occupation}\n收入：${persona.income}\n地区：${persona.region}\n价值观：${(persona.values||[]).join('、')}\n痛点：${persona.painPoints}\n渠道：${(persona.channels||[]).join('、')}\n语录：${persona.quote}`,
     `请回答以下问卷，输出符合 schema 的 JSON：\n${qBlock}\n\n输出 schema：\n${schema}`
   ];
-  if(rag) userParts.push('参考资料（仅作为答题事实依据）：\n'+rag);
   if(fewShot){
     userParts.push('示例：\n{"answers":[{"questionId":"'+questions[0].id+'","value":4}]}');
   }
-  // 多轮迭代共享同一 digest（稳定前缀在前 → 命中提供商 prompt 缓存）
+  // 多轮迭代共享同一 digest + RAG 资料（稳定前缀在前 → 命中提供商 prompt 缓存）。
+  // RAG 资料对所有受访者都一样，必须放进前缀：放在 user 尾部会被每个受访者调用重新
+  // 计费一遍（12000 字 × 受访者数 × 轮次）。
+  const ragBlock = rag ? '参考资料（仅作为答题事实依据）：\n' + rag : '';
+  const instruction = userParts.join('\n\n');
   const messages = (typeof AiContext!=='undefined' && AiContext.buildPrompt)
-    ? AiContext.buildPrompt({workId:'work1', sections:['sbu','environment'], system:sys, instruction:userParts.join('\n\n')})
-    : [{role:'system',content:sys},{role:'user',content:userParts.join('\n\n')}];
+    ? AiContext.buildPrompt({workId:'work1', sections:['sbu','environment'], system:sys, instruction, stable: ragBlock})
+    : (ragBlock
+        ? [{role:'system',content:sys},{role:'system',content:ragBlock},{role:'user',content:instruction}]
+        : [{role:'system',content:sys},{role:'user',content:instruction}]);
   // AI03：schema 真正生效后，顶层形状不对会带纠偏说明重试一次（answers 数组是硬要求；
   // 题目动态，条目不逐字段校验，避免误伤 1-5 的强类型）
   return API.callJson(messages, {signal: Runner.signal(),

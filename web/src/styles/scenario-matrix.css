@@ -76,6 +76,50 @@
   margin-top: 16px;
 }
 
+/* ---------- 画像摘要（可选，2026-12-12） ---------- */
+#steps1 .persona-summary {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-rule);
+}
+
+#steps1 .persona-summary h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#steps1 .persona-summary-hint {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: 0.75;
+}
+
+#steps1 .persona-summary-input {
+  display: block;
+  width: 100%;
+  resize: vertical;
+}
+
+#steps1 .persona-summary-stale {
+  margin: 6px 0 0;
+  color: var(--color-caution, var(--color-ink));
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+#steps1 .persona-summary-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* 按钮按内容宽度排：core.css 的 .row>*{flex:1} 会把它们拉成整行宽 */
+#steps1 .persona-summary-actions > button {
+  flex: 0 0 auto;
+}
+
 #steps1 .scenario-card {
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-card);
