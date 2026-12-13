@@ -1,3 +1,4 @@
+/* 2026-12-12 边界：本文件 render.* 仅服务导出与测试；/app 由 web/src/bridges 覆盖 renderStep，不要从 Vue 侧直调。 */
 /* ============================================================
    WORKSHOP 4 — 营销组合 4P
    Steps: route / product / price / place / promotion（无汇总步——
@@ -1740,7 +1741,7 @@ Work4.exportMd = function(){
 // 2026-09-01 候选 4：迁移注册契约（ADR 0008 已移除段落采纳流）
 // 04 号票：旧存档 keyPartners string[] → [{name, side}] + 词表启发式初值；
 // 顺手把 [线下,线上] 结构归位成 [线上,线下]（位置映射前提，幂等）。
-Work4.PARTNER_ONLINE_WORDS = ['平台','电商','Amazon','TikTok','Shopee','Lazada','独立站','官网','小程序','App','直播','KOC','KOL','MCN','博主','UP 主','种草','社媒'];
+Work4.PARTNER_ONLINE_WORDS = ['平台','电商','天猫','淘宝','京东','拼多多','Amazon','TikTok','Shopee','Lazada','独立站','官网','小程序','App','直播','KOC','KOL','MCN','博主','UP 主','种草','社媒'];
 Work4.PARTNER_OFFLINE_WORDS = ['经销','代理','商超','KA','超市','门店','专柜','直营','批发','分销','连锁','终端','医院','基地','展会'];
 Work4.guessPartnerSide=function(name){
   const n=String(name||'').toLowerCase();
@@ -1748,44 +1749,73 @@ Work4.guessPartnerSide=function(name){
   if(Work4.PARTNER_OFFLINE_WORDS.some(w=>n.includes(String(w).toLowerCase()))) return '线下';
   return '';
 };
+/* 2026-12-12 归一化单一出处：伙伴 / 渠道结构 / 业务类型只在这里实现一次。
+   加载期由 migrateKeyPartners / migrateBusinessType 调用；渲染期由 Pinia store 的
+   hydrate 调 Work4.repair(slice)（web/src/stores/work4.js 只做 id / 数值等展示层形状）。
+   repair* 必须幂等、只修形状不改语义、保留未知字段；会改内容的迁移
+   （migrateSeedStructure 种子、migrateClearScaffolds 清脚手架）不进入 repair。 */
+Work4.repairPartners=function(place){
+  if(!place || !Array.isArray(place.keyPartners)) return false;
+  const normalized=place.keyPartners.map(p=>{
+    if(p && typeof p==='object' && !Array.isArray(p)){
+      const name=String(p.name==null?'':p.name).trim();
+      if(!name) return null;
+      return {
+        ...p,
+        name,
+        side:(p.side==='线上'||p.side==='线下') ? p.side : '',
+      };
+    }
+    const name=String(p==null?'':p).trim();
+    return name ? {name, side:Work4.guessPartnerSide(name)} : null;
+  }).filter(Boolean);
+  place.keyPartners=normalized;
+  return true;
+};
+Work4.repairStructure=function(place){
+  if(!place || !Array.isArray(place.structure)) return false;
+  // 位置契约只约束两个标准桶：线上排在线下之前，缺桶时补空组（伙伴 side 与树图按组名映射）。
+  // 一级分组名是用户可改的，其它分组原样保留——只留 [线上,线下] 会让改名整组丢数据。
+  const clean=place.structure.filter(g=>g && typeof g==='object' && !Array.isArray(g)).map(g=>{
+    g.children=Array.isArray(g.children)?g.children:[];
+    return g;
+  }).filter(g=>String(g.name==null?'':g.name).trim() || g.children.length);
+  const online=clean.find(g=>String(g.name||'').trim()==='线上');
+  const offline=clean.find(g=>String(g.name||'').trim()==='线下');
+  if(online && offline && clean.indexOf(offline)<clean.indexOf(online)){
+    clean.splice(clean.indexOf(offline),1);
+    clean.splice(clean.indexOf(online)+1,0,offline);
+  }
+  if(clean.length<2){
+    if(!online) clean.unshift({name:'线上', children:[]});
+    if(!offline && clean.length<2) clean.push({name:'线下', children:[]});
+  }
+  place.structure=clean;
+  return true;
+};
+Work4.BUSINESS_TYPES=['product','service','platform','content'];
+Work4.normalizeBusinessType=function(value){
+  const legacy={ physical:'product', hybrid:'service' };
+  const next=legacy[value] || value;
+  return Work4.BUSINESS_TYPES.includes(next) ? next : 'product';
+};
+Work4.repairBusinessType=function(w4){
+  const p=w4 && w4.product;
+  if(!p) return false;
+  p.businessType=Work4.normalizeBusinessType(p.businessType);
+  return true;
+};
+Work4.repair=function(w4){
+  if(!w4 || typeof w4!=='object') return w4;
+  Work4.repairBusinessType(w4);
+  const place=w4.place;
+  if(place){ Work4.repairPartners(place); Work4.repairStructure(place); }
+  return w4;
+};
 Work4.migrateKeyPartners=function(w4){
   if(!w4 || typeof w4!=='object') return w4;
   const place=w4.place;
-  if(place && Array.isArray(place.keyPartners)){
-    const normalized=place.keyPartners.map(p=>{
-      if(p && typeof p==='object' && !Array.isArray(p)){
-        const name=String(p.name==null?'':p.name).trim();
-        if(!name) return null;
-        return {
-          ...p,
-          name,
-          side:(p.side==='线上'||p.side==='线下') ? p.side : '',
-        };
-      }
-      const name=String(p==null?'':p).trim();
-      return name ? {name, side:Work4.guessPartnerSide(name)} : null;
-    }).filter(Boolean);
-    place.keyPartners=normalized;
-  }
-  if(place && Array.isArray(place.structure)){
-    // 位置契约只约束两个标准桶：线上排在线下之前，缺桶时补空组（伙伴 side 与树图按组名映射）。
-    // 一级分组名是用户可改的，其它分组原样保留——只留 [线上,线下] 会让改名整组丢数据。
-    const clean=place.structure.filter(g=>g && typeof g==='object' && !Array.isArray(g)).map(g=>{
-      g.children=Array.isArray(g.children)?g.children:[];
-      return g;
-    }).filter(g=>String(g.name==null?'':g.name).trim() || g.children.length);
-    const online=clean.find(g=>String(g.name||'').trim()==='线上');
-    const offline=clean.find(g=>String(g.name||'').trim()==='线下');
-    if(online && offline && clean.indexOf(offline)<clean.indexOf(online)){
-      clean.splice(clean.indexOf(offline),1);
-      clean.splice(clean.indexOf(online)+1,0,offline);
-    }
-    if(clean.length<2){
-      if(!online) clean.unshift({name:'线上', children:[]});
-      if(!offline && clean.length<2) clean.push({name:'线下', children:[]});
-    }
-    place.structure=clean;
-  }
+  if(place){ Work4.repairPartners(place); Work4.repairStructure(place); }
   return w4;
 };
 // BIZ15：加载期把空的渠道结构补成示例种子（幂等；迁移随加载落盘、不置脏）。
@@ -1814,12 +1844,9 @@ Work4.migrateClearScaffolds = function(w4){
 
 Work4.workKey = 'work4';
 // 业务类型枚举迁移（与 work1 同步；旧值 physical→product、hybrid→service）。
+// 枚举白名单与映射只在上面的 Work4.normalizeBusinessType 一处实现。
 Work4.migrateBusinessType = function(w4){
-  const p = w4 && w4.product;
-  if(!p) return;
-  const legacy = { physical:'product', hybrid:'service' };
-  const next = legacy[p.businessType] || p.businessType;
-  p.businessType = ['product','service','platform','content'].includes(next) ? next : 'product';
+  Work4.repairBusinessType(w4);
 };
 
 Work4.migrations = [Work4.migrateSeedStructure, Work4.migrateKeyPartners, Work4.migrateClearScaffolds, Work4.migrateBusinessType];

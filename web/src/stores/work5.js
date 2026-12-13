@@ -15,59 +15,23 @@ const MIX_KEYS = [
 const PT_KEYS = ['product', 'price', 'place', 'promotion']
 const PT_FIELDS = ['core', 'actions', 'nums']
 
-function stripBold(value) {
-  return text(value).replace(/(\*\*|__)(.+?)\1/g, '$2')
-}
-
-function swotGarbage(value) {
-  const raw = text(value)
-  if (!raw.trim()) return true
-  const stripped = raw.replace(/[＋+\s]/g, '').replace(/添加/g, '')
-  return stripped.length <= 1 && /[＋+]|添加/.test(raw)
-}
-
-function blankPTable() {
-  return Object.fromEntries(PT_KEYS.map(key => [
-    key,
-    Object.fromEntries(PT_FIELDS.map(field => [field, ''])),
-  ]))
-}
-
-function normalizePTable(value) {
-  const source = isObject(value) ? value : {}
-  return Object.fromEntries(PT_KEYS.map(key => {
-    const row = isObject(source[key]) ? source[key] : {}
-    return [key, Object.fromEntries(PT_FIELDS.map(field => [field, text(row[field])]))]
-  }))
-}
+/* W5 清洗规则（粗体标记、SWOT 垃圾项、pTable 形状）只在 runtime 的
+   Work5.repair* / _stripBold / _swotGarbage 实现一次；store 的 hydrate 与 actions
+   都委托过去。runtime 缺失时退化为「不清洗」，不复制第二份规则。 */
+const stripBold = value => (typeof window.Work5?._stripBold === 'function'
+  ? window.Work5._stripBold(value)
+  : text(value))
+const swotGarbage = value => (typeof window.Work5?._swotGarbage === 'function'
+  ? !!window.Work5._swotGarbage(value)
+  : false)
 
 function normalize(slice) {
   if (!isObject(slice)) slice = {}
 
-  slice.ch1_business = stripBold(slice.ch1_business)
-  slice.ch5_outlook = stripBold(slice.ch5_outlook)
-
-  if (!isObject(slice.ch2_environment)) slice.ch2_environment = {}
-  for (const key of PEST_KEYS) {
-    slice.ch2_environment[key] = stripBold(slice.ch2_environment[key])
+  // 归一化单一出处：加载期 _entryHeal 与这里都调 Work5.repair。
+  if (typeof window.Work5?.repair === 'function') {
+    try { window.Work5.repair(slice) } catch (_) { /* runtime 缺失时只补容器 */ }
   }
-  for (const key of SWOT_KEYS) {
-    const source = Array.isArray(slice.ch2_environment[key]) ? slice.ch2_environment[key] : []
-    slice.ch2_environment[key] = source
-      .map(stripBold)
-      .filter(item => !swotGarbage(item))
-  }
-
-  if (!isObject(slice.ch3_strategy)) slice.ch3_strategy = {}
-  for (const key of STP_KEYS) {
-    slice.ch3_strategy[key] = stripBold(slice.ch3_strategy[key])
-  }
-
-  if (!isObject(slice.ch4_mix)) slice.ch4_mix = {}
-  for (const key of MIX_KEYS) {
-    slice.ch4_mix[key] = stripBold(slice.ch4_mix[key])
-  }
-  slice.ch4_mix.pTable = normalizePTable(slice.ch4_mix.pTable)
 
   if (slice.lastAggregated != null) slice.lastAggregated = text(slice.lastAggregated)
   else slice.lastAggregated = null

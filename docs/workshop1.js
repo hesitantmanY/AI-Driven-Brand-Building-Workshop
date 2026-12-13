@@ -1,3 +1,4 @@
+/* 2026-12-12 边界：本文件 render.* 仅服务导出与测试；/app 由 web/src/bridges 覆盖 renderStep，不要从 Vue 侧直调。 */
 /* ============================================================
    WORKSHOP 1 — 业务价值体系
    Steps: sbu / environment / personas / survey / analysis / values / recommendations

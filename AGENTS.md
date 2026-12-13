@@ -4,7 +4,7 @@
 
 `web/` 是唯一新源码目录（Vite + Vue 3 SFC，JavaScript）；`docs/app/` 是 `npm run build` 生成的产物，已 git-ignore，不要手改。构建与测试：`cd web && npm install && npm test`、`npm run build && npm run verify:build`。旧 Node 测试仍在仓库根用 `node scripts/run-tests.js`。
 
-**改完 runtime 的枚举/归一化契约（如 `WorkN.migrations`、值域映射）必须在同一次改动里 `npm run build`**：`docs/app/` 里的旧包仍带着上一版 store 归一化逻辑，会和新 runtime 互相回写（例：runtime 把 `sbu.businessType` 迁成 `product`，旧包的 `['service','hybrid']` 判断把它写回 `physical`），表现为「旧档案已迁移并保存」每次刷新都弹。排障先看 `docs/app/assets/*.js` 的时间戳是否早于 `docs/workshop*.js` 的改动。
+**改完 runtime 的枚举/归一化契约（如 `WorkN.migrations`、值域映射）必须在同一次改动里 `npm run build`**：`docs/app/` 里的旧包仍带着上一版 store 归一化逻辑，会和新 runtime 互相回写（例：runtime 把 `sbu.businessType` 迁成 `product`，旧包的 `['service','hybrid']` 判断把它写回 `physical`），表现为「旧档案已迁移并保存」每次刷新都弹。2026-12-12 起由 `tests/runtime_stamp_fresh.test.js` 守卫：runtime 文件在最近一次 `npm run build && npm run verify:build` 之后被改过，测试直接 RED 并提示重建；`docs/app/runtime-stamp.json` 记录 29 个 runtime 文件的内容哈希。排障先看 `docs/app/assets/*.js` 的时间戳是否早于 `docs/workshop*.js` 的改动。
 
 2026-12-01 起顶部五坊 tab 与子步 tab 已由 Vue 接管：[ShellWorkshopTabs.vue](web/src/components/shell/ShellWorkshopTabs.vue)、[ShellSubtabs.vue](web/src/components/shell/ShellSubtabs.vue) 由 [shell-navigation-bridge.js](web/src/bridges/shell-navigation-bridge.js) 挂载到 `#workTabs` / `#subtabsBar`。两者读取 app store 的当前位置，点击仍走 `window.App.goWork/goStep`；`App.renderSubtabs()` 在 Vue-owned 子步栏上只派发 `gbw:subtabs-refresh`，不得恢复 runtime `innerHTML` 重建；[shell-masthead-bridge.js](web/src/bridges/shell-masthead-bridge.js) 在 `app.mount(host)` 之后必须补调一次 `window.ExportMenu?.init?.()`——runtime 的那次 `init()` 跑在 `DOMContentLoaded`，那时 `#exportBtn` 还不存在，漏掉就会让顶栏「导出 ▼」整菜单没有处理器（回归见 `web/tests/shell-masthead.test.js`）。外壳 UI 其余部分也已拆为 Vue：masthead 操作、摘要、通知横幅、工作区容器、设置/历史/PDF 弹层。`Settings` / `History` / `SavePanel` / `DemoMenu` / `ExportMenu` 的业务状态机仍是 runtime service，但 DOM 呈现归 Vue。
 
@@ -148,3 +148,21 @@ W4 的示例渠道结构只用于 W4 界面教学，不得进入 W5 正文或证
 - **hover 不位移**：撤销条 / notice 的 `:hover` 只保留 `inset 0 0 0 999px` 压暗 + `--shadow-card`，不再 `translateY(-1px)`。
 - **Runner 重挂载回接只有一个入口**：`Runner.reattachAfterRemount()`（同一 `#stepsN` + 同一原始标题找回替身按钮并 `attachButton`），各坊不要再自己写 onMounted 回接。
 - W1 1.6 顶部章节跳接由 `W1AnalysisStep` 渲染（`.section-nav` + `a.sec-jump`，锚点 `#sec-dist/#sec-means/#sec-backfill/#sec-insights`）；W1 合成调研的 `Runner.start` 不再传 `onResume`（暂停后唯一出口是中止）。
+
+## Runtime 入口台账（2026-12-12）
+
+`/app` 的运行时脚本清单只有 `web/src/runtime/load-runtime.js` 的 `RUNTIME_SCRIPTS` 一处；`docs/lib/runner.js` 已退役。新加入口先归位再写代码，三类之外不留第四类：
+
+- **活服务（Vue 侧直接调用）**：`Store`（load/save/migrateFromLocalStorage）、`Cases`（has/load）、`App`（init/goWork/updateSummary/syncCaseLock/renderSubtabs）、`UI.syncCtas`、`Interaction`（removeItem/deleteLabel/retrySave/invalidateUndo）、`Settings`（hasKey/renderModeSwitch）、`ExportMenu`（init/sync）、`DemoMenu.init`、`Runner`（`web/src/services/runner.js`，不是退役的 docs 版）、`API.aiCtxBox/manualBox`、`ai_context.mountSettings`、`renderMatrix`（`docs/lib/matrix_chart.js`）、各坊计算与 AI 管线（Work1 调研/回填/画像、Work2 矩阵与 Delphi、Work3 评分与 LDA、Work4 迁移与解析、Work5 sync/autoSync/PDF DOM 契约）、W5 的 `UI.mvoCard`。
+- **仅导出与测试**：`WorkN.render.*` 的方法体（/app 中不可达——bridge 用 `WorkN.renderStep = …` 整体覆盖挂载缝）；`UI.mountMvo`（W1–W4 已被 stepper-bridge 拦掉）。五个 `docs/workshop*.js` 文件头有「render.* 仅服务导出与测试」标注，`tests/runtime_boundary.test.js` 守卫「web/src 不直调 WorkN.render.*」。
+- **已退役**：`docs/lib/runner.js`（2026-12-12 移入本地测试夹具 `tests/fixtures/legacy_runner.js`；任务锁语义的回归仍跑真实旧实现）。
+
+## 归一化单一出处（2026-12-12）
+
+业务规则只在 runtime 实现一次；store 只做展示层形状（id、数值、容器默认值）。两份实现被审计定为 A1 数据丢失的根因——改名分组被加载期迁移整组丢弃。
+
+- **W4**：`Work4.repair / repairPartners / repairStructure / repairBusinessType / normalizeBusinessType`。store 的 hydrate 调 `Work4.repair`；加载期 `migrateKeyPartners / migrateBusinessType` 调同一批函数；伙伴词表只有 runtime 一份（天猫/淘宝/京东/拼多多已在 2026-12-12 补进 `PARTNER_ONLINE_WORDS`）。
+- **W5**：`Work5.repair / repairPTable / _stripBold / _swotGarbage`。桥在挂载前调的 `_entryHeal` 与 store 的 hydrate/actions 共用同一份；`migrateClearImportedScaffolds` 仍是加载期专属（会改内容）。
+- **W1**：`Work1.normalizeBusinessType`（含 `physical→product / hybrid→service`）是枚举唯一出处，store 的 hydrate 与 `setBusinessType` 委托它。metrics / environment 的 healer 归 store（Vue 切片接管后 runtime render 不再服务主路径）。
+- **W2 / W3**：store 的 normalize 只补容器默认值（权重、rubric、id、决策卡字段）；runtime 的 `migrateWork2 / migrateWork3 / migrateCriteria / migrateDelphiWeights` 是一次性旧 schema 转换——两边不是同一条规则，不要合并。
+- 改一条会被持久化的归一化规则时：先改 `WorkN.repair*`，让加载期迁移委托它，再让 store 调它；同时补「加载路径 == hydrate 路径、幂等、未知字段保留」的回归（样板：`tests/work4_repair_single_source.test.js`）。web 测试不得手写规则副本，用 `web/tests/helpers/work{1,4,5}-runtime.js` 加载真实 runtime。

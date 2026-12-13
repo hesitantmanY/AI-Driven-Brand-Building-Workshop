@@ -12,12 +12,10 @@ const isObject = value => !!value && typeof value === 'object' && !Array.isArray
 const newId = prefix => prefix + '_' + Math.random().toString(36).slice(2, 10)
 const text = value => String(value == null ? '' : value)
 
-const BUSINESS_TYPES = ['product', 'service', 'platform', 'content']
-const LEGACY_BUSINESS_TYPES = { physical: 'product', hybrid: 'service' }
-function normalizeBusinessType(value) {
-  const next = LEGACY_BUSINESS_TYPES[value] || value
-  return BUSINESS_TYPES.includes(next) ? next : 'product'
-}
+/* W4 的业务规则（业务类型枚举、伙伴 side、渠道结构归位/补桶）只在 runtime
+   （docs/workshop4.js 的 Work4.repair* / normalizeBusinessType）实现一次；
+   本 store 只做 id 补全、数值化、容器默认值。见 AGENTS.md「归一化单一出处」。 */
+const sbuBusinessType = value => window.Work4?.normalizeBusinessType?.(value) || value
 
 const TABLE_DEFAULTS = {
   tiers: { name: '', targetSegment: '', price: null, unit: '', hero: false, notes: '' },
@@ -63,75 +61,36 @@ function normalizeRows(list, key) {
   })
 }
 
-function guessPartnerSide(name) {
-  const Work4 = window.Work4
-  if (typeof Work4?.guessPartnerSide === 'function') {
-    try { return Work4.guessPartnerSide(name) || '' } catch (_) { /* fall through */ }
-  }
-  const normalized = text(name).toLowerCase()
-  const online = ['平台', '电商', '天猫', '淘宝', '京东', '拼多多', 'amazon', 'tiktok', 'shopee', 'lazada', '独立站', '官网', '小程序', 'app', '直播']
-  const offline = ['经销', '代理', '商超', 'ka', '超市', '门店', '专柜', '直营', '批发', '分销', '连锁']
-  if (online.some(word => normalized.includes(word))) return '线上'
-  if (offline.some(word => normalized.includes(word))) return '线下'
-  return ''
+function ensurePartnerShape(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter(isObject)
+    .map(item => ({ ...item, id: text(item.id).trim() || newId('partner') }))
 }
 
-function normalizePartners(list) {
-  return (Array.isArray(list) ? list : []).map(item => {
-    if (isObject(item)) {
-      const name = text(item.name).trim()
-      if (!name) return null
-      return {
-        ...item,
-        id: text(item.id).trim() || newId('partner'),
-        name,
-        side: item.side === '线上' || item.side === '线下' ? item.side : '',
-      }
-    }
-    const name = text(item).trim()
-    if (!name) return null
-    return { id: newId('partner'), name, side: guessPartnerSide(name) }
-  }).filter(Boolean)
-}
-
-function normalizeStructure(structure) {
-  const groups = (Array.isArray(structure) ? structure : []).filter(isObject).map(group => {
+function ensureStructureShape(structure) {
+  return (Array.isArray(structure) ? structure : []).filter(isObject).map(group => {
     if (!text(group.id).trim()) group.id = newId('channel_group')
-    group.name = text(group.name).trim()
-    group.children = (Array.isArray(group.children) ? group.children : [])
-      .filter(isObject)
-      .map(child => {
-        const share = child.share === '' || child.share == null ? 0 : Number(child.share)
-        return {
-          ...child,
-          id: text(child.id).trim() || newId('channel'),
-          name: text(child.name),
-          share: Number.isFinite(share) ? Math.max(0, Math.min(100, share)) : 0,
-        }
-      })
+    group.children = (Array.isArray(group.children) ? group.children : []).filter(isObject).map(child => {
+      const share = child.share === '' || child.share == null ? 0 : Number(child.share)
+      return {
+        ...child,
+        id: text(child.id).trim() || newId('channel'),
+        name: text(child.name),
+        share: Number.isFinite(share) ? Math.max(0, Math.min(100, share)) : 0,
+      }
+    })
     return group
-  }).filter(group => group.name || group.children.length)
-
-  // 位置契约只约束两个标准桶（线上排在线下之前）；一级分组名是用户可改的，
-  // 其它分组按原顺序原样保留。旧实现只留 [线上,线下]，改名一次就整组丢数据。
-  const online = groups.find(group => group.name === '线上')
-  const offline = groups.find(group => group.name === '线下')
-  if (online && offline && groups.indexOf(offline) < groups.indexOf(online)) {
-    groups.splice(groups.indexOf(offline), 1)
-    groups.splice(groups.indexOf(online) + 1, 0, offline)
-  }
-  if (groups.length < 2) {
-    if (!online) groups.unshift({ id: newId('channel_group'), name: '线上', children: [] })
-    if (!offline && groups.length < 2) groups.push({ id: newId('channel_group'), name: '线下', children: [] })
-  }
-  return groups
+  })
 }
 
 function normalize(slice) {
   if (!isObject(slice)) slice = {}
 
-  // 加载期迁移（Work4.migrations）只在 core-runtime 的 mergeWithDefaults 里跑一次；
-  // hydrate 每次挂载都重跑一遍，会把用户刚写下的内容再归一化一次。
+  // 归一化单一出处：加载期迁移与 hydrate 用同一份 Work4.repair。
+  // hydrate 不重跑会改内容的迁移（种子 / 清脚手架，C5 裁决）。
+  if (typeof window.Work4?.repair === 'function') {
+    try { window.Work4.repair(slice) } catch (_) { /* runtime 缺失时只补展示层形状 */ }
+  }
 
   if (!isObject(slice.route)) slice.route = {}
   const route = slice.route
@@ -154,7 +113,6 @@ function normalize(slice) {
   product.coreDifferentiators = tagArray(product.coreDifferentiators)
   product.skus = normalizeRows(product.skus, 'skus')
   product._aiGenerated = !!product._aiGenerated
-  product.businessType = normalizeBusinessType(product.businessType)
   if (!isObject(product.adoptedSegments)) product.adoptedSegments = {}
 
   if (!isObject(slice.price)) slice.price = {}
@@ -164,9 +122,6 @@ function normalize(slice) {
     'ppp', 'pricingNumbers', 'fxSensitivity',
   ]) {
     if (typeof price[key] !== 'string') price[key] = ''
-  }
-  for (const key of ['competitorPrices', 'ppp', 'pricingNumbers', 'fxSensitivity']) {
-    if (window.Work4?.isScaffoldText?.(key, price[key])) price[key] = ''
   }
   for (const key of ['tiers', 'channelPricing', 'promotions']) {
     price[key] = normalizeRows(price[key], key)
@@ -186,8 +141,8 @@ function normalize(slice) {
   ]) {
     if (typeof place[key] !== 'string') place[key] = ''
   }
-  place.keyPartners = normalizePartners(place.keyPartners)
-  place.structure = normalizeStructure(place.structure)
+  place.keyPartners = ensurePartnerShape(place.keyPartners)
+  place.structure = ensureStructureShape(place.structure)
   place._aiGenerated = !!place._aiGenerated
   if (!isObject(place.adoptedSegments)) place.adoptedSegments = {}
 
@@ -248,7 +203,7 @@ export const useWork4Store = defineStore('work4', () => {
     let changed = false
     const name = text(sbu.name)
     const description = text(sbu.summary)
-    const businessType = normalizeBusinessType(sbu.businessType)
+    const businessType = sbuBusinessType(sbu.businessType)
     if (data.product.name !== name) { data.product.name = name; changed = true }
     if (data.product.description !== description) { data.product.description = description; changed = true }
     if (data.product.businessType !== businessType) { data.product.businessType = businessType; changed = true }

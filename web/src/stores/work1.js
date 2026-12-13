@@ -12,12 +12,12 @@ const emptySbu = () => ({
   boundary: '', businessType: 'product',
 })
 
-const BUSINESS_TYPES = ['product', 'service', 'platform', 'content']
-const LEGACY_BUSINESS_TYPES = { physical: 'product', hybrid: 'service' }
-function normalizeBusinessType(value) {
-  const next = LEGACY_BUSINESS_TYPES[value] || value
-  return BUSINESS_TYPES.includes(next) ? next : 'product'
-}
+/* 业务类型枚举（含 physical→product / hybrid→service 旧值迁移）只在 runtime 的
+   Work1.normalizeBusinessType（docs/workshop1.js）实现一次——AGENTS.md 记录过
+   两份判断互相回写的回归。runtime 缺失时保持原值。 */
+const normalizeBusinessType = value => (typeof window.Work1?.normalizeBusinessType === 'function'
+  ? window.Work1.normalizeBusinessType(value)
+  : value)
 
 const emptyBasicRow = () => ({ actual: '', target: '', source: '' })
 const emptyBasics = () => ({

@@ -1,3 +1,4 @@
+/* 2026-12-12 边界：本文件 render.* 仅服务导出与测试；/app 由 web/src/bridges 覆盖 renderStep，不要从 Vue 侧直调。 */
 /* ============================================================
    WORKSHOP 3 — 价值主张与定位（6 步版）
    Steps: scenarios / mining / candidates / matrix / proposition / identity

@@ -1,3 +1,4 @@
+/* 2026-12-12 边界：本文件 render.* 仅服务导出与测试；/app 由 web/src/bridges 覆盖 renderStep，不要从 Vue 侧直调。 */
 /* ============================================================
    WORKSHOP 5 — 策划书
    Single scrollable document, 5 chapters, 国标编号 1/1.1/1.1.1.
@@ -1236,6 +1237,40 @@ Work5._swotGarbage=function(it){
   return stripped.length<=1 && /[＋+]|添加/.test(s);
 };
 // 清洗四组条目（幂等）：只删占位垃圾，不动真实内容。
+/* 2026-12-12 归一化单一出处：粗体标记、SWOT 垃圾项、PEST/STP/4P 文本与 pTable 形状
+   只在这里实现一次。加载期 `_entryHeal` 与 Pinia store 的 hydrate 都调 `Work5.repair`；
+   会改内容的迁移（migrateClearImportedScaffolds 清脚手架）不进来。repair 幂等。 */
+Work5.PT_KEYS = ['product', 'price', 'place', 'promotion'];
+Work5.PT_FIELDS = ['core', 'actions', 'nums'];
+Work5.repairPTable = function(value){
+  const src = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  return Object.fromEntries(Work5.PT_KEYS.map(key => {
+    const row = src[key] && typeof src[key] === 'object' && !Array.isArray(src[key]) ? src[key] : {};
+    return [key, Object.fromEntries(Work5.PT_FIELDS.map(field => [field, String(row[field] == null ? '' : row[field])]))];
+  }));
+};
+Work5.repair = function(w5){
+  if(!w5 || typeof w5 !== 'object') return w5;
+  ['ch1_business', 'ch5_outlook'].forEach(field => { w5[field] = Work5._stripBold(w5[field]); });
+  if(!w5.ch2_environment || typeof w5.ch2_environment !== 'object') w5.ch2_environment = {};
+  ['political', 'economic', 'social', 'technological'].forEach(key => {
+    w5.ch2_environment[key] = Work5._stripBold(w5.ch2_environment[key]);
+  });
+  ['strengths', 'weaknesses', 'opportunities', 'threats'].forEach(key => {
+    const source = Array.isArray(w5.ch2_environment[key]) ? w5.ch2_environment[key] : [];
+    w5.ch2_environment[key] = source.map(Work5._stripBold).filter(item => !Work5._swotGarbage(item));
+  });
+  if(!w5.ch3_strategy || typeof w5.ch3_strategy !== 'object') w5.ch3_strategy = {};
+  ['segmentation', 'targeting', 'positioning'].forEach(key => {
+    w5.ch3_strategy[key] = Work5._stripBold(w5.ch3_strategy[key]);
+  });
+  if(!w5.ch4_mix || typeof w5.ch4_mix !== 'object') w5.ch4_mix = {};
+  ['route', 'product', 'price', 'place', 'promotion', 'customerValue', 'customerCost', 'convenience', 'communication', 'reactionMechanism'].forEach(key => {
+    w5.ch4_mix[key] = Work5._stripBold(w5.ch4_mix[key]);
+  });
+  w5.ch4_mix.pTable = Work5.repairPTable(w5.ch4_mix.pTable);
+  return w5;
+};
 Work5.healSwotItems=function(){
   const e=(state&&state.work5&&state.work5.ch2_environment)||{};
   ['strengths','weaknesses','opportunities','threats'].forEach(k=>{
@@ -1344,13 +1379,9 @@ Work5._stripBold=function(t){ return String(t==null?'':t).replace(/(\*\*|__)(.+?
 Work5._entryHeal=function(){
   try{
     if(!state||!state.work5) return;
-    Work5.healSwotItems();
     const w=state.work5;
     Work5.migrateClearImportedScaffolds(w);
-    ['ch1_business','ch5_outlook'].forEach(f=>{ if(w[f]) w[f]=Work5._stripBold(w[f]); });
-    if(w.ch4_mix&&w.ch4_mix.route) w.ch4_mix.route=Work5._stripBold(w.ch4_mix.route);
-    const s3=w.ch3_strategy;
-    if(s3) ['segmentation','targeting','positioning'].forEach(f=>{ if(s3[f]) s3[f]=Work5._stripBold(s3[f]); });
+    Work5.repair(w);
   }catch(_){}
 };
 

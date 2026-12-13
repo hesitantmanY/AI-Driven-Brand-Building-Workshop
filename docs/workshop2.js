@@ -1,3 +1,4 @@
+/* 2026-12-12 边界：本文件 render.* 仅服务导出与测试；/app 由 web/src/bridges 覆盖 renderStep，不要从 Vue 侧直调。 */
 /* ============================================================
    WORKSHOP 2 — 目标市场选择（3 tab · schemaVersion 2）
    Steps: framework / evaluate / decision
