@@ -555,6 +555,20 @@ registerFewShot('work5.4pTable', [
      return tr(pts.map(p=>'- ' + p.name + '：吸引力 ' + fmt(p.y) + '，竞争力 ' + fmt(p.x) + (p.x==null || p.y==null ? '（未评分）' : '')).join('\n'), 200);
    }catch(e){ return ''; }
  }};
+ // work2 决策（2026-12-16）：tier1 主战场与其理由是 W3/W4 生成的重要上游结论，
+ // 此前没有任何节承载它，下游只能手工内联。
+ SEC.tier1Decision = { name:'tier1Decision', label:'主战场决策（work2）', priority:2, get(st){
+   const d = st?.work2?.decision || {};
+   const t1 = d.tier1 || {};
+   const mk = (st?.work2?.retained||[]).find(x=>x.id===t1.marketId);
+   if(!t1.marketId && !t1.rationale) return '';
+   return [
+     mk ? '主战场：' + mk.name : (t1.marketId ? '主战场：' + t1.marketId : ''),
+     (t1.resourcesPct!=null) ? '资源占比：' + t1.resourcesPct + '%' : '',
+     t1.rationale ? '选择理由：' + tr(t1.rationale, 200) : '',
+     ((d.tier2||{}).observationMetrics||[]).length ? '观察期指标：' + d.tier2.observationMetrics.slice(0,3).join('；') : ''
+   ].filter(Boolean).join('\n');
+ }};
  // work3
  SEC.positioning = { name:'positioning', label:'定位与主张（work3）', priority:1, get(st){
    const w3 = st?.work3 || {};
@@ -635,10 +649,13 @@ SEC.route4 = { name:'route', label:'路径与政企关系（work4）', priority:
  // 每工作坊可见节（上游共享节重复注册；相关性由按钮 needs 控制）
  register('work1', [SEC.sbu, SEC.environment, SEC.competitors, SEC.personas, SEC.insights, SEC.valueFramework, SEC.metrics, SEC.recommendations]);
  register('work2', [SEC.sbu, SEC.environment, SEC.competitors, SEC.personas, SEC.valueFramework, SEC.metrics, SEC.recommendations, SEC.markets, SEC.indicators, SEC.matrix]);
- register('work3', [SEC.sbu, SEC.personas, SEC.valueFramework, SEC.markets, SEC.scenarios3, SEC.painMap, SEC.differentiators, SEC.positioning]);
+ // insights / recommendations / tier1Decision 必须注册：痛点地图与备选卖点的
+ // 生成质量依赖 Work1 的分析结论（1.6 洞察、1.8 建议）与 W2 的主战场决策。
+ // 未注册的节名会被 digest() 静默丢弃（历史教训：W4 定价漏注册 competitors）。
+ register('work3', [SEC.sbu, SEC.personas, SEC.valueFramework, SEC.insights, SEC.recommendations, SEC.markets, SEC.tier1Decision, SEC.scenarios3, SEC.painMap, SEC.differentiators, SEC.positioning]);
 // competitors 必须注册：W4 定价的 needs（AI_PROMPT_NEEDS.price / W4AiDraft 兜底）声明了它，
 // 而 digest() 会静默丢掉未注册的节名 —— 少注册一节 = 定价建议永远拿不到竞品表。
-register('work4', [SEC.route4, SEC.sbu, SEC.environment, SEC.competitors, SEC.markets, SEC.positioning, SEC.differentiators, SEC.product4, SEC.price4, SEC.place4, SEC.promotion4]);
+register('work4', [SEC.route4, SEC.sbu, SEC.environment, SEC.competitors, SEC.markets, SEC.tier1Decision, SEC.positioning, SEC.differentiators, SEC.product4, SEC.price4, SEC.place4, SEC.promotion4]);
  // metrics 必须注册：Work5._genReaction（AI 起草反应机制）声明了它，
  // 未注册会被 digest() 静默丢掉，只剩手工内联的 top3 偏差行。
  register('work5', [SEC.sbu, SEC.positioning, SEC.metrics, SEC.ch4_mix]);

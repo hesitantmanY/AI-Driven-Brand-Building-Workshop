@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { DeleteBinButton } from '../../components/controls'
+import { DeleteBinButton, InfoTip } from '../../components/controls'
 import { SelectMenu } from '../../components/controls'
 import { useWork3Store } from '../../stores/work3'
 import { Disclosure as W3DocsDisclosure } from '../../components/controls'
@@ -37,6 +37,42 @@ const topicsView = computed(() => {
   return topics
 })
 const stale = computed(() => !!mining.value.ldaStale)
+
+/* LDA 参数：给中文名 + 白话解释 + 默认值。原始参数名（passes / no_below…）
+   对非建模背景的用户没有意义，数字框旁边必须写清「它在影响什么」。 */
+const LDA_PARAMS = [
+  { key: 'k', name: '主题数', hint: '想从语料里拆出几个主题。一般 3–8；不少于语料条数时主题会高度重叠、区分度变差。', min: 2, max: 15, step: 1 },
+  { key: 'passes', name: '训练轮次', hint: '模型反复通读全部语料的次数。越多结果越稳，也越慢。一般 10–30。', min: 1, max: 50, step: 1 },
+  { key: 'iterations', name: '优化步数', hint: '每一轮训练内部的迭代步数。越大越精细，也越慢。一般 50–200。', min: 10, max: 500, step: 10 },
+  { key: 'no_below', name: '最少出现篇数', hint: '一个词至少要在这么多篇语料里出现过，才算主题词。调大＝只留专有词，调小＝主题更宽泛。一般 2–3。', min: 1, max: 20, step: 1 },
+  { key: 'no_above', name: '最多出现占比', hint: '一个词最多能出现在多大比例的语料里。调小＝只留专有词，调大＝主题更宽泛。一般 0.4–0.6。', min: 0.1, max: 1, step: 0.05 }
+]
+
+/* 默认值单一出处：runtime 的 defaultData（docs/workshop3.js），不在组件里复写。 */
+const defaultParams = computed(() => {
+  const Work3 = window.Work3
+  const d = (Work3 && typeof Work3.defaultData === 'function' ? Work3.defaultData().mining.ldaParams : null) || {}
+  const cur = mining.value.ldaParams || {}
+  const out = {}
+  LDA_PARAMS.forEach(p => { out[p.key] = d[p.key] != null ? d[p.key] : (cur[p.key] != null ? cur[p.key] : null) })
+  return out
+})
+
+/* ⓘ 提示：白话解释 + 默认值（默认值不进版面，悬停才看） */
+function paramTip(p) {
+  const d = defaultParams.value[p.key]
+  return d == null ? p.hint : p.hint + '（默认 ' + d + '）'
+}
+
+function resetLdaParams() {
+  const d = defaultParams.value
+  let n = 0
+  LDA_PARAMS.forEach(p => {
+    if (d[p.key] == null) return
+    if (store.setLdaParam(p.key, d[p.key])) n++
+  })
+  window.showToast?.(n ? '已恢复默认建模参数' : '默认参数读取失败')
+}
 
 const FREQUENCIES = [
   { value: '高', label: '高' },
@@ -183,49 +219,30 @@ function toggleFlag(key, event) {
     </div>
 
     <details class="w3-lda-params">
-      <summary class="hint">LDA 高级参数</summary>
-      <div class="grid4">
-        <label class="field">
-          <span>K 主题数</span>
-          <input
-            type="number" min="2" max="15"
-            :value="mining.ldaParams?.k"
-            @input="store.setLdaParam('k', $event.target.value)"
-          />
-        </label>
-        <label class="field">
-          <span>passes</span>
-          <input
-            type="number" min="1" max="50"
-            :value="mining.ldaParams?.passes"
-            @input="store.setLdaParam('passes', $event.target.value)"
-          />
-        </label>
-        <label class="field">
-          <span>iterations</span>
-          <input
-            type="number" min="10" max="500"
-            :value="mining.ldaParams?.iterations"
-            @input="store.setLdaParam('iterations', $event.target.value)"
-          />
-        </label>
-        <label class="field">
-          <span>no_below</span>
-          <input
-            type="number" min="1" max="20"
-            :value="mining.ldaParams?.no_below"
-            @input="store.setLdaParam('no_below', $event.target.value)"
-          />
-        </label>
+      <summary class="hint">建模参数（一般不用改）</summary>
+      <div class="param-list">
+        <div v-for="p in LDA_PARAMS" :key="p.key" class="param-row">
+          <div class="param-copy">
+            <span class="param-name">{{ p.name }}</span>
+            <InfoTip :text="paramTip(p)" :label="p.name" />
+          </div>
+          <div class="param-control">
+            <input
+              class="sbu-input"
+              type="number"
+              :min="p.min"
+              :max="p.max"
+              :step="p.step"
+              :aria-label="p.name"
+              :value="mining.ldaParams?.[p.key]"
+              @input="store.setLdaParam(p.key, $event.target.value)"
+            />
+          </div>
+        </div>
       </div>
-      <label class="field">
-        <span>no_above</span>
-        <input
-          type="number" min="0.1" max="1" step="0.05"
-          :value="mining.ldaParams?.no_above"
-          @input="store.setLdaParam('no_above', $event.target.value)"
-        />
-      </label>
+      <div class="param-actions">
+        <button type="button" class="ghost small" @click="resetLdaParams">恢复默认值</button>
+      </div>
     </details>
 
     <div v-if="stale" class="warning w3-lda-stale">
@@ -250,8 +267,11 @@ function toggleFlag(key, event) {
       <hr class="rule" />
       <h4>LDA 结果</h4>
       <p v-if="mining.corpusComposition" class="hint">
-        实际建模语料构成：真实 {{ mining.corpusComposition.real }} 条（{{ mining.corpusComposition.total ? (mining.corpusComposition.real / mining.corpusComposition.total * 100).toFixed(1) : '0.0' }}%）+ 模拟 {{ mining.corpusComposition.simulated }} 条（{{ mining.corpusComposition.total ? (mining.corpusComposition.simulated / mining.corpusComposition.total * 100).toFixed(1) : '0.0' }}%），共 {{ mining.corpusComposition.total }} 条
+        实际建模语料构成：真实 {{ mining.corpusComposition.real }} 条（{{ mining.corpusComposition.total ? (mining.corpusComposition.real / mining.corpusComposition.total * 100).toFixed(1) : '0.0' }}%）+ 模拟 {{ mining.corpusComposition.simulated }} 条（{{ mining.corpusComposition.total ? (mining.corpusComposition.simulated / mining.corpusComposition.total * 100).toFixed(1) : '0.0' }}%），共 {{ mining.corpusComposition.total }} 条（分词：jieba，中文按词、英文按单词原样参与）
       </p>
+      <div v-if="mining.ldaDegenerate" class="warning">
+        主题数（K）不少于参与建模的文档数：LDA 退化，主题关键词大量重叠、占比严重失衡是正常现象。建议补充语料或调低 K。
+      </div>
       <div
         v-if="mining._simulated || (mining.corpusComposition && mining.corpusComposition.simulated > 0)"
         class="w3-mining-badges"

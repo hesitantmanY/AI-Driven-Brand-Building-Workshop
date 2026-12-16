@@ -22,9 +22,13 @@ function resolveTone(message, explicit) {
 const dialog = ref(null)
 const undos = ref([])
 const notices = ref([])
-const noticeTarget = document.querySelector('#workspaceNoticesSlot')
-  ? '#workspaceNoticesSlot'
-  : (document.querySelector('main') ? 'main' : 'body')
+// alert 处于最顶层：宿主选 shell 最顶端的 #shellNoticesHost（masthead 之前），
+// 文档流里天然把吸顶栏往下推；吸顶后由 --alert-top-height 让 masthead/tabs 让位。
+const noticeTarget = document.querySelector('#shellNoticesHost')
+  ? '#shellNoticesHost'
+  : (document.querySelector('#workspaceNoticesSlot')
+    ? '#workspaceNoticesSlot'
+    : (document.querySelector('main') ? 'main' : 'body'))
 const tip = reactive({ visible: false, text: '', left: '12px', top: '12px', maxWidth: '320px' })
 const toast = reactive({ message: '', tone: 'info', visible: false })
 
@@ -116,12 +120,22 @@ function onDialogOpen(event) {
 
 function onUndoAdd(event) {
   const detail = event.detail || {}
+  const remaining = Number(detail.remaining) || 10
   undos.value.push({
     id: detail.id,
     type: detail.type || '',
     name: detail.name || '',
-    remaining: Number(detail.remaining) || 10,
+    remaining,
+    total: remaining,
   })
+}
+
+/* 撤销剩余时间占比（进度条宽度）：数字每秒才跳一次，条是连续收缩的，
+   一眼能看出在倒计时。鼠标悬停时 runtime 会暂停倒计时，条随之停住。 */
+function undoProgress(item) {
+  const total = Number(item.total) || 10
+  const left = Math.max(0, Number(item.remaining) || 0)
+  return Math.max(0, Math.min(100, (left / total) * 100)) + '%'
 }
 
 function onUndoUpdate(event) {
@@ -302,32 +316,9 @@ onBeforeUnmount(() => {
     <ConfirmCard :dialog="dialog" @pick="finishDialog" />
   </div>
 
-  <aside v-if="undos.length" id="undoNotices" class="undo-notices" aria-label="删除撤销">
-    <div
-      v-for="item in undos"
-      :key="item.id"
-      class="undo-notice alert alert--info"
-      :data-undo-id="item.id"
-      @pointerenter="pauseUndo(item.id)"
-      @pointerleave="resumeUndo(item.id)"
-      @focusin="pauseUndo(item.id)"
-      @focusout="onUndoFocusOut(item, $event)"
-    >
-      <AlertIcon tone="info" />
-      <span role="status">已删除{{ item.type }}：{{ item.name }} · </span>
-      <button
-        type="button"
-        class="ghost small"
-        :aria-label="`撤销删除${item.type}：${item.name}`"
-        @click="undo(item.id)"
-      >
-        撤销
-      </button>
-      <span class="undo-countdown" aria-hidden="true">{{ Math.max(0, Math.ceil(item.remaining)) }} 秒</span>
-    </div>
-  </aside>
-
   <Teleport :to="noticeTarget">
+    <!-- 所有 alert（提示卡 + 撤销条）统一进最顶层的粘性栈：视口顶部、盖过吸顶栏。 -->
+    <div class="alert-stack">
     <aside id="interactionNotices" class="interaction-notices" aria-live="polite">
       <div
         v-for="item in notices"
@@ -350,6 +341,34 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </aside>
+
+    <aside v-if="undos.length" id="undoNotices" class="undo-notices" aria-label="删除撤销">
+      <div
+        v-for="item in undos"
+        :key="item.id"
+        class="undo-notice alert"
+        :class="'alert--' + item.tone"
+        :data-undo-id="item.id"
+        @pointerenter="pauseUndo(item.id)"
+        @pointerleave="resumeUndo(item.id)"
+        @focusin="pauseUndo(item.id)"
+        @focusout="onUndoFocusOut(item, $event)"
+      >
+        <AlertIcon :tone="item.tone" />
+        <span role="status">已删除{{ item.type }}：{{ item.name }} · </span>
+        <button
+          type="button"
+          class="ghost small"
+          :aria-label="`撤销删除${item.type}：${item.name}`"
+          @click="undo(item.id)"
+        >
+          撤销
+        </button>
+        <span class="undo-countdown" aria-hidden="true">{{ Math.max(0, Math.ceil(item.remaining)) }} 秒</span>
+        <span class="undo-progress" :style="{ width: undoProgress(item) }" aria-hidden="true"></span>
+      </div>
+    </aside>
+    </div>
   </Teleport>
 
   <div

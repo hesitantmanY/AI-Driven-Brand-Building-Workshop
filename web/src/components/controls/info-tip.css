@@ -1,0 +1,58 @@
+/* controls/info-tip.css — ⓘ 说明提示（2026-12-16）
+
+   交互：ⓘ 图标 hover / 键盘聚焦时，在图标下方弹出白话解释浮层。
+   视觉沿用本仓库语言：纸底 + 墨边 + 控件圆角 + 浮层阴影；
+   浮层不接 pointer-events，不会挡住下面的控件。
+   层级：高于吸顶层（alert 130 / masthead 100），低于撤销条（2100）
+   与确认弹层（2200）。
+   加载位置：styles/index.css 紧随 param-field.css。
+   选择器一律逗号列表，不用 :is()。
+*/
+
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: help;
+}
+
+.info-tip-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--color-ink-2);
+  transition: color 200ms var(--ease-out);
+}
+
+.info-tip:hover .info-tip-icon,
+.info-tip:focus-visible .info-tip-icon {
+  color: var(--color-input-focus, #4a9dec);
+}
+
+.info-tip-body {
+  position: absolute;
+  top: calc(100% + 8px);
+  /* 左对齐图标：浮层向右展开，留在卡片内（居中会溢出卡片左缘）。 */
+  left: 0;
+  z-index: 1400;
+  width: 268px;
+  padding: 9px 11px;
+  border: 1px solid var(--color-ink);
+  border-radius: var(--radius-control);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: 400 11px/1.6 var(--font-body);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow-float);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
+}
+
+.info-tip:hover .info-tip-body,
+.info-tip:focus-visible .info-tip-body {
+  opacity: 1;
+  transform: translateY(0);
+}

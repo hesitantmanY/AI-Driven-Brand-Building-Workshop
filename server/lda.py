@@ -56,6 +56,20 @@ def _load_stopwords() -> set[str]:
 
 _STOPWORDS_SET = _load_stopwords()
 
+# jieba 标注为 eng 的英文单词原样参与建模（2026-12-16）：白名单此前漏掉 eng，
+# 纯英文语料会被判 no_valid_documents。功能词由 _ENG_STOPWORDS 挡住，
+# 1–2 字母的超短词由 _NOISE_RE 挡住。
+_ENG_STOPWORDS = {
+    "the", "this", "that", "these", "those", "is", "are", "was", "were",
+    "be", "been", "being", "am", "and", "or", "but", "if", "then", "so",
+    "to", "of", "in", "on", "for", "with", "at", "by", "from", "as",
+    "it", "its", "their", "they", "we", "you", "i", "my", "our", "your",
+    "his", "her", "have", "has", "had", "do", "does", "did", "will",
+    "would", "can", "could", "should", "not", "no", "very", "really",
+    "just", "quite", "more", "most", "also", "only", "about", "after",
+    "before", "out", "up", "down", "over", "under", "again", "a", "an",
+}
+
 # 1–2 character tokens that are pure noise for marketing research.
 _NOISE_RE = re.compile(r"^[\W\d_a-zA-Z]{1,2}$")
 
@@ -67,6 +81,42 @@ _MODEL_POS_PREFIXES = ("n", "v", "a")
 _DISPLAY_POS_PREFIXES = ("n",)
 # jieba tags 「半夜」 as m (numeral), but it is a meaningful scene/time word.
 _DISPLAY_ALLOW = {"半夜"}
+
+# 展示层停用词（2026-12-16）：虚指时间词 / 程度词 / 泛指代词——有词性却没有信息量。
+# jieba 会把「实际」「天天」标成名词，照样混进高频词 Top 与主题关键词，干扰读数
+# （实测：这两条会漏，其余同类词已被停用词表与词性规则挡掉）。
+# 只作用于展示层（高频词 Top + 主题关键词），不进 LDA 训练词表：这些词对共现
+# 关系仍可能有意义。
+# 维护原则：宁可漏掉也不要误杀实义词——只放虚指词，不放行业词。
+BANNED_DISPLAY_WORDS = {
+    # 虚指时间
+    "实际", "天天", "每天", "平时", "目前", "现在", "以后", "之前", "之后",
+    "当时", "最近", "刚刚", "马上", "立刻", "一直", "总是", "经常", "已经",
+    "曾经", "正在", "后来", "将来", "过去", "眼下", "眼下",
+    # 程度与模糊
+    "其实", "确实", "真正", "基本上", "大概", "可能", "比较", "非常",
+    "十分", "特别", "尤其", "相当", "几乎", "稍微", "有点", "格外",
+    # 泛指代词
+    "这个", "那个", "这些", "那些", "之类", "等等",
+    # 连接与顺序
+    "然后", "接着", "最后", "首先", "其次", "总之",
+}
+
+
+def _is_model_pos(flag: str) -> bool:
+    return flag.startswith(_MODEL_POS_PREFIXES) or flag == "t" or flag == "eng"
+
+
+def _is_display_pos(word: str, flag: str) -> bool:
+    # 停用词优先于白名单：被禁的词不能靠 _DISPLAY_ALLOW 混进来。
+    if word in BANNED_DISPLAY_WORDS:
+        return False
+    return (
+        word in _DISPLAY_ALLOW
+        or flag.startswith(_DISPLAY_POS_PREFIXES)
+        or flag == "t"
+        or flag == "eng"
+    )
 
 
 def _is_cjk_char(ch: str) -> bool:
@@ -80,20 +130,14 @@ def _iter_tokens(text: str):
         flag = (flag or "").lower()
         if not word or word in _STOPWORDS_SET:
             continue
+        if word.lower() in _ENG_STOPWORDS:
+            continue
         if _NOISE_RE.match(word):
             continue
         # Drop every single-character CJK token (又 / 调 / 跟 / 好 / 怕 …).
         if len(word) == 1 and _is_cjk_char(word):
             continue
         yield word, flag
-
-
-def _is_model_pos(flag: str) -> bool:
-    return flag.startswith(_MODEL_POS_PREFIXES) or flag == "t"
-
-
-def _is_display_pos(word: str, flag: str) -> bool:
-    return word in _DISPLAY_ALLOW or flag.startswith(_DISPLAY_POS_PREFIXES) or flag == "t"
 
 
 def _tokenize(text: str) -> list[str]:

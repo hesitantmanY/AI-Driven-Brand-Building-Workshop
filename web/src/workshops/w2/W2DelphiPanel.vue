@@ -40,8 +40,32 @@ function deleteLabel(index) {
   return '删除招聘视角：' + (name || `第 ${index + 1} 项`)
 }
 
+/* 还没赋权的视角数：与 runtime 的 Work2.delphiPendingCount 同口径（单一出处在 runtime）。
+   读 personas.value 建立响应依赖，personas 变化时重算。 */
+const pendingCount = computed(() => {
+  const list = personas.value
+  const n = window.Work2?.delphiPendingCount?.()
+  return typeof n === 'number' ? n : Math.max(0, perspectives.value.length - list.length)
+})
+
+const runLabel = computed(() => {
+  const n = perspectives.value.length
+  if (!personas.value.length) return `运行 ${n} persona 并行赋权`
+  if (pendingCount.value > 0) return `补全 ${pendingCount.value} 个 persona 赋权`
+  return `重新生成 ${n} persona 赋权`
+})
+
+const runHint = computed(() =>
+  personas.value.length && pendingCount.value === 0
+    ? '重新生成会整组覆盖，包括你手改过的权重；招聘视角保留'
+    : '补全尚未赋权的视角'
+)
+
 function runPersonas(event) {
-  window.Work2?.runPersonas?.(event.currentTarget)
+  // 已全部赋完 → 走「重新生成」（整组重跑，直接覆盖旧结果）；
+  // 只跑了一部分 → 保持「补全」语义，不清已完成的部分。
+  const regenerate = personas.value.length > 0 && pendingCount.value === 0
+  window.Work2?.runPersonas?.(event.currentTarget, { regenerate })
 }
 
 function restartRecruitment(event) {
@@ -99,13 +123,13 @@ function effectiveWeights() {
 
       <div class="w2-actions">
         <button
-          v-if="!personas.length || delphi.status === 'personas'"
           type="button"
           class="w2-btn w2-btn--primary"
           data-w2="run-personas"
+          :title="runHint"
           @click="runPersonas"
         >
-          {{ personas.length ? '补全 persona 赋权' : `运行 ${perspectives.length} persona 并行赋权` }}
+          {{ runLabel }}
         </button>
         <button
           type="button"

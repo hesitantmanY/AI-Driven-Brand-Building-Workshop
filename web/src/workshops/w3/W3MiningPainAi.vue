@@ -31,7 +31,7 @@ onMounted(() => {
   settingsHandle = context?.mountSettings
     ? context.mountSettings(settings.value, {
         workId: 'work3',
-        needs: ['sbu', 'personas', 'scenarios'],
+        needs: ['sbu', 'personas', 'scenarios', 'insights', 'recommendations', 'tier1Decision'],
         fewShotKey: 'work3.painmap',
         preview: () => ({
           system: '你是用户研究专家…',

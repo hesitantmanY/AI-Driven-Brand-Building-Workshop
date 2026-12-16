@@ -914,13 +914,21 @@ Work2.renderDelphi = function(plate){
 
   // 5 persona 并行赋权（Runner 可暂停，d.phase 记录已完成 persona 数）
   if(!(d.personas||[]).length || d.status==='personas'){
-    const runBtn = el('button',{class:'primary',onclick:e=>Work2.runPersonas(e.currentTarget)},
-      (d.personas||[]).length ? '补全 persona 赋权' : '运行 ' + d.recruitment.perspectives.length + ' persona 并行赋权');
+    const runBtn = el('button',{class:'primary',onclick:e=>Work2.runPersonas(e.currentTarget,{regenerate:(d.personas||[]).length>0 && Work2.delphiPendingCount()===0})},
+      Work2.delphiRunLabel());
     plate.appendChild(el('div',{class:'ai-actions'}, runBtn,
       el('button',{class:'ghost danger delete-control','aria-label':'清空招聘与赋权记录并重新招聘',title:'清空招聘与赋权记录并重新招聘','data-tooltip':'清空招聘与赋权记录并重新招聘',
         onclick:e=>Work2.restartRecruitment(e.currentTarget)},'重新招聘')));
     return;
   }
+
+  // 已完成：补「重新生成」入口（2026-12-16）。原先赋权跑完后这里一个按钮都没有，
+  // 用户只能「重新招聘」把视角也清掉，无法单独重出赋权/矩阵分数。
+  plate.appendChild(el('div',{class:'ai-actions'},
+    el('button',{class:'primary',title:'重新生成会整组覆盖，包括你手改过的权重；招聘视角保留',
+      onclick:e=>Work2.runPersonas(e.currentTarget,{regenerate:Work2.delphiPendingCount()===0})}, Work2.delphiRunLabel()),
+    el('button',{class:'ghost danger delete-control','aria-label':'清空招聘与赋权记录并重新招聘',title:'清空招聘与赋权记录并重新招聘','data-tooltip':'清空招聘与赋权记录并重新招聘',
+      onclick:e=>Work2.restartRecruitment(e.currentTarget)},'重新招聘')));
 
   // User 主持（no AI）
   plate.appendChild(el('div',{class:'callout'},
@@ -977,8 +985,37 @@ Work2.renderDelphi = function(plate){
 };
 
 /* persona 并行：每个 persona 一个深 system prompt（含 rationale + keySignals RAG）+ few-shot，并行 call */
-Work2.runPersonas = async function(button){
+/* 还没赋权的视角数（按名称 + 出现次数匹配，和 runPersonas 的补全口径一致）。
+   单一出处：runtime 渲染与 Vue 面板都用它区分「未跑 / 可补全 / 已完成可重新生成」。 */
+Work2.delphiPendingCount = function(){
+  const d = state.work2.delphi;
+  const pers = (d.recruitment&&d.recruitment.perspectives)||[];
+  const completed = new Map();
+  (d.personas||[]).forEach(p=>completed.set(p.perspectiveName,(completed.get(p.perspectiveName)||0)+1));
+  let pending = 0;
+  pers.forEach(p=>{ const c = completed.get(p.name)||0; if(c>0) completed.set(p.name,c-1); else pending++; });
+  return pending;
+};
+
+/* 赋权按钮文案（单一出处）。已跑完 → 「重新生成」；跑了一部分 → 「补全」。 */
+Work2.delphiRunLabel = function(){
+  const d = state.work2.delphi;
+  const n = (d.recruitment&&d.recruitment.perspectives||[]).length;
+  const done = (d.personas||[]).length;
+  const pending = Work2.delphiPendingCount();
+  if(!done) return '运行 '+n+' persona 并行赋权';
+  if(pending>0) return '补全 '+pending+' 个 persona 赋权';
+  return '重新生成 '+n+' persona 赋权';
+};
+
+/* 2026-12-16：runPersonas 支持「重新生成」。原先 personas 一旦齐全就只剩
+   「重新招聘」（连招聘视角一起清），用户无法单独重跑赋权、也没法重出矩阵分数。
+   - regenerate=true → 整组重跑：清掉上一次赋权（含手改的 userOverride）、
+     收敛权重与总结，招聘视角保留，直接覆盖旧结果（不追加、不 confirm）。
+   - 不传 regenerate → 保持原语义：只补全未完成的视角。 */
+Work2.runPersonas = async function(button, opts){
   if(!Work2.guardWork1()) return;
+  const regenerate = !!(opts && opts.regenerate);
   const personaNeeds={workId:'work2',sections:['sbu','environment','competitors','personas','indicators']};
   const d = state.work2.delphi;
   const inds = Work2.allIndicators();
@@ -987,6 +1024,12 @@ Work2.runPersonas = async function(button){
   if(!useManual && typeof API._blockIfNoContext==='function'
       && API._blockIfNoContext(button?.parentElement, personaNeeds)) return;
   const pers = d.recruitment.perspectives;
+  if(regenerate){
+    // 整组重跑：清掉上一次赋权（含手改）与收敛权重/总结，招聘视角保留。
+    Work2.invalidateDelphi(true);
+    d.status='personas';
+    showToast('重新生成 persona 赋权：已清空上一次赋权与收敛权重，招聘视角保留，将整组重跑');
+  }
   // 并行完成顺序可能与招聘顺序不同；按名称和出现次数匹配，避免删除后漏跑或重复。
   const completed=new Map();
   (d.personas||[]).forEach(p=>completed.set(p.perspectiveName,(completed.get(p.perspectiveName)||0)+1));

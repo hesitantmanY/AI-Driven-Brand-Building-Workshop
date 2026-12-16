@@ -235,13 +235,29 @@ const App = {
 
   observeShellLayout() {
     if (typeof ResizeObserver === 'undefined') return
-    const shell = [document.querySelector('.narrow-width-notice'), document.querySelector('.demo-banner'), document.querySelector('.masthead'), document.querySelector('.tabs')]
+    // 吸顶栈顺序（自上而下）：alert（最顶层）→ 窄屏提示 → 案例条 → masthead → tabs。
+    // 每一层的 top 都由前几层的高度累加而成，所以这里按同一顺序测量并写回变量。
+    const names = ['--alert-top-height', '--width-notice-height', '--demo-banner-height', '--masthead-height', '--tabs-height']
+    const sels = ['.alert-stack', '.narrow-width-notice', '.demo-banner', '.masthead', '.tabs']
+    const shell = sels.map(sel => document.querySelector(sel))
     const update = () => {
-      const names = ['--width-notice-height', '--demo-banner-height', '--masthead-height', '--tabs-height']
-      shell.forEach((node, i) => document.documentElement.style.setProperty(names[i], (node?.offsetHeight || 0) + 'px'))
+      sels.forEach((sel, i) => {
+        const node = document.querySelector(sel)
+        document.documentElement.style.setProperty(names[i], (node?.offsetHeight || 0) + 'px')
+      })
     }
     const observer = new ResizeObserver(update)
     shell.filter(Boolean).forEach(node => observer.observe(node))
+    // 告警层可能晚于本函数出现（Teleport 到 shellNoticesHost）：出现/消失都要重测。
+    const host = document.querySelector('#shellNoticesHost')
+    if (host && typeof MutationObserver !== 'undefined') {
+      this._alertHostObserver = new MutationObserver(() => {
+        const node = document.querySelector('.alert-stack')
+        if (node && !this._alertObserved) { observer.observe(node); this._alertObserved = true; }
+        update()
+      })
+      this._alertHostObserver.observe(host, { childList: true })
+    }
     // Display:none → block does not reliably fire ResizeObserver; the class
     // toggle on the demo banner must re-measure the sticky stack explicitly.
     const banner = document.querySelector('.demo-banner')

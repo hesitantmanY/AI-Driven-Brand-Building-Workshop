@@ -461,7 +461,7 @@ Work3.render.scenarios = function(sec){
 Work3.invalidateLda = function(){
   const m=state.work3.mining;
   m.ldaResult=null; m.stats=null; m.topics=[]; m.wordFreqTop=[]; m.corpusComposition=null;
-  m._simulated=false; m.ldaError=null; m.ldaEngine=null;
+  m._simulated=false; m.ldaError=null; m.ldaEngine=null; m.ldaDegenerate=false;
   (m.painMap||[]).forEach(p=>{ p.linkedTopicId=null; });
 };
 Work3.corpusCounts = function(){
@@ -505,7 +505,7 @@ Work3.removeDocument = function(source,index,trigger){
 Work3.compositionText = function(comp){
   const real=Number(comp?.real)||0,simulated=Number(comp?.simulated)||0,total=real+simulated;
   const percent=n=>total?(n/total*100).toFixed(1):'0.0';
-  return `实际建模语料构成：真实 ${real} 条（${percent(real)}%）+ 模拟 ${simulated} 条（${percent(simulated)}%），共 ${total} 条`;
+  return `实际建模语料构成：真实 ${real} 条（${percent(real)}%）+ 模拟 ${simulated} 条（${percent(simulated)}%），共 ${total} 条（分词：jieba，中文按词、英文按单词原样参与）`;
 };
 // Supplied chevron toggle template (2026-11-29) for 「代表性文档」.
 const W3_CHEVRON_RIGHT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512" aria-hidden="true"><path fill="currentColor" d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256 73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"></path></svg>';
@@ -616,7 +616,7 @@ Work3.render.mining = function(sec){
   const painBtn = el('button',{class:'primary w3-pain-btn','data-domino-loader':'true'}, state.work3._painMapGenerated ? '重新生成痛点地图' : 'AI 起草痛点地图');
   mid.appendChild(painBtn);
   const handle = (typeof AiContext!=='undefined')
-    ? AiContext.mountSettings(mid,{workId:'work3', needs:['sbu','personas','scenarios'], fewShotKey:'work3.painmap',
+    ? AiContext.mountSettings(mid,{workId:'work3', needs:['sbu','personas','scenarios','insights','recommendations','tier1Decision'], fewShotKey:'work3.painmap',
         preview:()=>({system:'你是用户研究专家…', instruction:'主题 + 语料 → 6-10 条痛点/痒点'})})
     : {current:()=>({sections:['sbu','personas','scenarios'], fewShot:'work3.painmap'})};
   painBtn.addEventListener('click', ()=>Work3.runPainPipeline(painBtn, mid, handle.current()));
@@ -630,6 +630,7 @@ Work3.render.mining = function(sec){
     plate.appendChild(el('hr',{class:'rule'}));
     plate.appendChild(el('h4',{},'LDA 结果'));
     if(m.corpusComposition)plate.appendChild(el('p',{class:'hint'},Work3.compositionText(m.corpusComposition)));
+    if(m.ldaDegenerate) plate.appendChild(el('div',{class:'warning'},`主题数（K）不少于参与建模的文档数：LDA 退化，主题关键词大量重叠、占比严重失衡是正常现象。建议补充语料或调低 K。`));
     if(m._simulated || (m.corpusComposition && m.corpusComposition.simulated>0)){
       const badges=el('div',{style:{display:'flex',gap:'8px','align-items':'center',margin:'0 0 10px',flexWrap:'wrap'}});
       if(m._simulated) badges.appendChild(el('span',{class:'tag'},'模拟建模（LLM）'));
@@ -873,6 +874,24 @@ Work3.generateSimulatedDocs = async function(btn, container, cfg){
   }
 };
 
+/* 服务端错误键 → 用户文案。error 键是机器可读契约（work3_lda_failure 等测试与
+   runPainPipeline 依赖），中文文案属于展示层，映射只在这里做。stats 里有
+   valid_count 时嵌进去，让「提交了几条、有效几条」一眼可见。 */
+Work3.ldaErrorText = function(code, stats){
+  const valid = Number(stats && stats.valid_count);
+  const validTxt = Number.isFinite(valid) ? `（提交后有效 ${valid} 条）` : '';
+  switch(code){
+    case 'no_valid_documents':
+      return `语料没有可建模的词${validTxt}：主题建模基于中文分词（jieba），英文单词会原样参与，但纯符号、过短或全为停用词的文本不产生可建模的词。请补充更具体、更长的语料。`;
+    case 'empty_dictionary':
+      return `语料词汇量不足${validTxt}：这些文本去停用词后没有留下可用的词。请补充更长、更具体的语料（每条至少 3 个内容词）。`;
+    case 'documents_too_large':
+      return '语料过大：上限 500 条 / 总计 5MB。请拆分或减少语料后重试。';
+    default:
+      return code ? `建模返回错误：${code}` : code;
+  }
+};
+
 /* 收集 LDA 语料（本地粘贴/导入 + Work 1 按勾选 + 模拟语料按 includeSimulated 并入） */
 Work3.collectDocs = function(){
   return Work3.collectDocsLabeled().map(x=>x.text);
@@ -942,7 +961,7 @@ Work3.runLDA = async function(btn, silent, taskHandle){
     if(!result || typeof result!=='object')throw new Error('主题建模未返回有效结果');
     if(result.error){
       Work3.invalidateLda();
-      m.ldaError=result.error;
+      m.ldaError=Work3.ldaErrorText(result.error, result.stats);
     } else{
       m._simulated = !useBackend;
       m.ldaEngine = useBackend ? (result.engine || 'pos-v1') : 'llm-v1';
@@ -953,6 +972,10 @@ Work3.runLDA = async function(btn, silent, taskHandle){
       // 离线 LLM 模拟没有可信词频：不展示编造的数字。
       m.wordFreqTop = useBackend ? (result.word_freq_top || []) : [];
       m.corpusComposition = { real: labeled.length - simUsed, simulated: simUsed, total: docs.length };
+      // K ≥ 有效文档数：LDA 退化，主题关键词大量重叠、share 严重失衡（实测），
+      // 只是统计事实不是失败——照常渲染，交给 UI 提示。
+      const effectiveDocs = Number(result.stats && result.stats.valid_count) || docs.length;
+      m.ldaDegenerate = effectiveDocs <= Number(params.k || 0);
     }
     autosave();
     return !result.error;
@@ -968,6 +991,9 @@ Work3.runLDA = async function(btn, silent, taskHandle){
 
 Work3.llmLdaSim = async function(docs, k, signal){
   const sys=`你是 LDA 主题建模模拟器。对给定的 ${docs.length} 条文档，模拟出 ${k} 个主题。keywords 只使用语料中实际出现的名词或时间词，不要副词、泛化动词/形容词（如 怕/希望/舒服），不要输出 word_freq_top（离线模拟没有可信词频）。输出 JSON: {"stats":{"raw_count":${docs.length},"valid_count":${docs.length},"total_words":0,"vocab_size":0,"coherence":0.5},"topics":[{"id":0,"label":"","share":20,"keywords":[{"word":"","weight":0.02}],"representative_docs":[""]}]}`;
+  // 离线路径的 token 预算：只把前 30 条送进 prompt。超出时告知用户（接入本地服务
+  // 走 /api/lda 可对全部语料建模）。
+  if(docs.length > 30 && typeof showToast==='function') showToast(`离线模拟只取前 30 条语料（共 ${docs.length} 条）参与建模；接入本地服务可对全部语料建模`, 6000);
   const sample=docs.slice(0,30).map((d,i)=>`${i+1}. ${d.slice(0,150)}`).join('\n');
   const r=await API.callJson([{role:'system',content:sys},{role:'user',content:sample}],{signal,
     schema:{type:'object', required:['topics'], fields:{topics:{type:'array'}}}});
@@ -993,7 +1019,24 @@ Work3.painPrompt = function(withTopics){
   const labeled = Work3.collectDocsLabeled();
   const simCount = labeled.filter(x=>x.source==='模拟').length;
   const sample = labeled.slice(0,30).map((x,i)=>`${i+1}. [${x.source}] ${x.text.slice(0,200)}`).join('\n');
-  const user = `SBU:${state.work1.sbu.name}\n目标市场:${c.targetMarket}\n场景候选:${JSON.stringify(scenariosList)}\nLDA 主题:${JSON.stringify(topicsInfo,null,2)}\n\n语料构成：真实 ${labeled.length-simCount} 条 + 模拟 ${simCount} 条${simCount?'（画像生成）':''}\n\n语料样例:\n${sample || '（当前无语料，请基于画像与场景模拟典型用户发言）'}`;
+  // 上游分析结论（2026-12-16）：1.6 综合洞察与 1.8 改进建议是 Work1 的分析沉淀，
+  // W2 tier1 决策给痛点定主次——此前这三块材料没进痛点生成，痛点只从语料里来。
+  const w1 = state.work1 || {};
+  const w2d = ((state.work2||{}).decision)||{};
+  const t1mk = (w2d.tier1 && (state.work2.retained||[]).find(x=>x.id===w2d.tier1.marketId)) || null;
+  const cut = (s, n) => { const t = String(s == null ? '' : s); return t.length <= n ? t : t.slice(0, n) + '…'; };
+  const insightTxt = cut(w1.analysis && w1.analysis.insights || '', 300);
+  const rec = w1.recommendations || {};
+  const recTxt = [rec.short?('短期：'+cut(rec.short,120)):'', rec.mid?('中期：'+cut(rec.mid,120)):'', rec.long?('长期：'+cut(rec.long,120)):''].filter(Boolean).join('\n');
+  const tier1Txt = (t1mk || w2d.tier1 && w2d.tier1.rationale)
+    ? '主战场：' + (t1mk ? t1mk.name : '') + (w2d.tier1 && w2d.tier1.rationale ? ('（理由：' + cut(w2d.tier1.rationale, 150) + '）') : '')
+    : '';
+  const upstream = [
+    insightTxt ? '调研洞察（1.6）：\n' + insightTxt : '',
+    recTxt ? '改进建议（1.8）：\n' + recTxt : '',
+    tier1Txt ? '主战场决策（Work2）：' + tier1Txt : ''
+  ].filter(Boolean).join('\n\n');
+  const user = `SBU:${state.work1.sbu.name}\n目标市场:${c.targetMarket}\n场景候选:${JSON.stringify(scenariosList)}\nLDA 主题:${JSON.stringify(topicsInfo,null,2)}\n\n语料构成：真实 ${labeled.length-simCount} 条 + 模拟 ${simCount} 条${simCount?'（画像生成）':''}\n\n语料样例:\n${sample || '（当前无语料，请基于画像与场景模拟典型用户发言）'}${upstream?'\n\n'+upstream:''}`;
   return { system: parts.join('\n'), user };
 };
 

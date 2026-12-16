@@ -260,14 +260,38 @@ def health() -> dict:
     return {"status": "ok", "version": "0.2.0"}
 
 
+def _launch_browser(p) -> object:
+    """启动用于 PDF 渲染的浏览器。
+
+    优先用 playwright 自带的 chromium；没装时（`playwright install chromium`
+    需要联网下载几百 MB）回退到本机的 Google Chrome（channel="chrome"），
+    让「导出 PDF」在没下载过 chromium 的机器上也能直接用。
+    """
+    try:
+        return p.chromium.launch(headless=True)
+    except Exception as exc:
+        msg = str(exc)
+        if "Executable doesn't exist" not in msg and "playwright install" not in msg:
+            raise
+    try:
+        return p.chromium.launch(channel="chrome", headless=True)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="PDF 渲染失败：未找到可用浏览器。请在本机安装 Google Chrome，"
+                   "或执行 `server/.venv/bin/python -m playwright install chromium`（需联网下载）。",
+        ) from exc
+
+
 @app.post("/api/pdf")
 def pdf_endpoint(req: PdfRequest, request: Request) -> Response:
     """Render a client PDF from the HTML produced by docs/lib/pdf_export.js.
 
     The page is first opened on the local service origin so the project's
     tokens.css custom properties apply, then the submitted HTML replaces the
-    document. Playwright/Chromium is already part of server/.venv; the browser
-    binary must be installed once via `playwright install chromium`.
+    document. Playwright is already part of server/.venv; the browser binary is
+    either playwright's own chromium (`playwright install chromium`) or the
+    locally installed Google Chrome (channel="chrome" fallback).
     """
     try:
         from playwright.sync_api import sync_playwright
@@ -277,7 +301,7 @@ def pdf_endpoint(req: PdfRequest, request: Request) -> Response:
 
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+            browser = _launch_browser(p)
             try:
                 page = browser.new_page(viewport={"width": 1440, "height": 1100})
                 # Open the same loopback origin that served this request so
@@ -295,6 +319,8 @@ def pdf_endpoint(req: PdfRequest, request: Request) -> Response:
                 )
             finally:
                 browser.close()
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500,
                             detail=f"PDF 渲染失败：{exc}") from exc

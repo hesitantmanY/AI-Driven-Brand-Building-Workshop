@@ -1,0 +1,80 @@
+/* controls/param-field.css — 参数行皮肤（2026-12-16）
+
+   场景：一组数值参数，每项都要给出中文名、白话解释与默认值——用户多半不
+   知道 passes / no_below 这类原始参数名代表什么，光给一个数字框没有意义。
+   版式：每行左「名称 + 解释」，右「紧凑数字输入 + 默认值」。
+   皮肤沿用 input.css：2px 透明描边 + radius-control + paper-2 底，
+   hover/focus 蓝边 + 7px 光圈 + paper 底。
+   加载位置：styles/index.css 紧随 input.css，早于所有 workshop 文件。
+   选择器一律逗号列表，不用 :is() 合并不同特异度的选择器。
+*/
+
+.param-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background: var(--color-paper);
+  /* 不设 overflow:hidden：行内的 ⓘ 提示浮层需要溢出列表不被裁掉
+     （行本身没有背景，圆角不受影响）。 */
+}
+
+.param-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.param-row:last-child {
+  border-bottom: 0;
+}
+
+.param-copy {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.param-name {
+  font: 600 12px/1.5 var(--font-body);
+  color: var(--color-ink);
+}
+
+.param-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+/* 输入框皮肤不在这里重画：soft 模板与 7px 焦点环的唯一出处是 controls/input.css，
+   输入框直接套 .sbu-input 类继承；本文件只负责版式（宽度/内边距/字形/右对齐）。 */
+.param-control input[type="number"] {
+  width: 78px;
+  padding: 6px 8px;
+  font: 500 13px/1.4 var(--font-mono);
+  text-align: right;
+}
+
+.param-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+/* 窄屏：说明与控件上下排布，避免把解释挤成一条缝 */
+@media (max-width: 1180px) {
+  .param-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .param-control {
+    align-self: flex-start;
+  }
+}
