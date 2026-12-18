@@ -385,8 +385,7 @@
   padding:8px 0;
 }
 #steps5 details.detail-layer summary::-webkit-details-marker{ display:none; }
-#steps5 details.detail-layer summary::before{ content:"▸ "; color:var(--color-accent); }
-#steps5 details.detail-layer[open] summary::before{ content:"▾ "; }
+#steps5 details.detail-layer summary .ctl-summary-chevron{ color:var(--color-accent); }
 #steps5 details.detail-layer .evidence-line{ padding-left:12px; font-size:.9375rem; }
 #steps5 details.detail-layer .chapter-text{ margin: 6px 0 12px; }
 @media print{

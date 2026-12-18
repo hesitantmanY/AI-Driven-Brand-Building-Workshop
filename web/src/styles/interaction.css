@@ -61,6 +61,8 @@ button.abort-btn{min-width:28px;min-height:28px;color:var(--color-warn);border:1
    它天然把 masthead 往下推；滚到吸顶后由 --alert-top-height 让 masthead/tabs
    继续让位，不会遮住导航与保存按钮。
    提示卡与撤销条共用这一个栈（.alert-stack），二者一起占位、一起让位。
+   吸顶时滚过的正文会从半透明 alert 底色透出来（2026-12-17 错位修复）：
+   栈本身铺不透明纸底，12px 间距改成内边距一并盖住；栈为空时折叠不占位。
    旧方案（工作区随页面滚动、压在 masthead 之下）：
    .interaction-notices{position:relative;z-index:auto;margin:16px 0} */
 .alert-stack{
@@ -70,8 +72,11 @@ button.abort-btn{min-width:28px;min-height:28px;color:var(--color-warn);border:1
   display:flex;
   flex-direction:column;
   gap:8px;
-  margin:0 0 12px;
+  margin:0;
+  padding:0 0 12px;
+  background:var(--color-paper);
 }
+.alert-stack:not(:has(.alert)){display:none}
 
 .interaction-notices,
 .undo-notices{

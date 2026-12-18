@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { SummaryChevron } from '../../components/controls'
 import { useWork1Store } from '../../stores/work1'
 
 const store = useWork1Store()
@@ -232,8 +233,8 @@ onBeforeUnmount(() => {
         >×</button>
       </div>
 
-      <details class="pd-summary">
-        <summary>上游数据 ({{ collectUpstream().sbuName || 'SBU 未填' }} / 已有 {{ collectUpstream().existingPersonas.length }} 个画像)</summary>
+      <details class="pd-summary ctl-details">
+        <summary><SummaryChevron />上游数据 ({{ collectUpstream().sbuName || 'SBU 未填' }} / 已有 {{ collectUpstream().existingPersonas.length }} 个画像)</summary>
         <div class="pd-summary-body">
           <div><strong>SBU：</strong> {{ collectUpstream().sbuName || '—' }} · {{ collectUpstream().sbuCategory || '—' }}</div>
           <div><strong>概述：</strong> {{ collectUpstream().sbuSummary || '—' }}</div>

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { DeleteBinButton, InfoTip } from '../../components/controls'
+import { DeleteBinButton, InfoTip, SummaryChevron } from '../../components/controls'
 import { SelectMenu } from '../../components/controls'
 import { useWork3Store } from '../../stores/work3'
 import { Disclosure as W3DocsDisclosure } from '../../components/controls'
@@ -218,8 +218,8 @@ function toggleFlag(key, event) {
       </label>
     </div>
 
-    <details class="w3-lda-params">
-      <summary class="hint">建模参数（一般不用改）</summary>
+    <details class="w3-lda-params ctl-details">
+      <summary class="hint"><SummaryChevron />建模参数（一般不用改）</summary>
       <div class="param-list">
         <div v-for="p in LDA_PARAMS" :key="p.key" class="param-row">
           <div class="param-copy">

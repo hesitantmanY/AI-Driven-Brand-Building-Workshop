@@ -104,3 +104,41 @@
     animation: none;
   }
 }
+
+/* 原生 <details> 折叠行（2026-12-17）：details.ctl-details + summary 内放
+   SummaryChevron。隐藏浏览器默认三角，默认态右箭头、展开态下箭头，
+   与代表性文档的 Lucide chevron 同一套图标。 */
+details.ctl-details > summary {
+  list-style: none;
+}
+
+details.ctl-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.ctl-details > summary::marker {
+  content: "";
+}
+
+.ctl-summary-chevron {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.ctl-summary-chevron .chevron-right {
+  display: block;
+}
+
+.ctl-summary-chevron .chevron-down {
+  display: none;
+}
+
+details.ctl-details[open] > summary .ctl-summary-chevron .chevron-right {
+  display: none;
+}
+
+details.ctl-details[open] > summary .ctl-summary-chevron .chevron-down {
+  display: block;
+}

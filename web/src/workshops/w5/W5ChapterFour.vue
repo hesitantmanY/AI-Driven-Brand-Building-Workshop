@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { SummaryChevron } from '../../components/controls'
 import { useWork5Store } from '../../stores/work5'
 import W5Editable from './W5Editable.vue'
 import W5EvidenceBlock from './W5EvidenceBlock.vue'
@@ -148,8 +149,8 @@ async function draftReaction(event) {
       <div class="sub-head"><h3>4.2.3 媒介预算构成</h3></div>
       <W5EvidenceBlock method="budgetBarBlock" :revision="store.revision" />
 
-      <details class="detail-layer">
-        <summary>4P 详述</summary>
+      <details class="detail-layer ctl-details">
+        <summary><SummaryChevron />4P 详述</summary>
         <W5Editable
           v-for="[key, label] in pRows"
           :key="key"

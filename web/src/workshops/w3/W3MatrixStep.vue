@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { DeleteBinButton } from '../../components/controls'
+import { DeleteBinButton, SummaryChevron } from '../../components/controls'
 import { useAppStore } from '../../stores/app'
 import { useWork3Store } from '../../stores/work3'
 import W3MatrixChart from './W3MatrixChart.vue'
@@ -220,8 +220,8 @@ onMounted(() => {
   <div ref="root" class="w3-matrix">
     <W3MatrixScoreAi />
 
-    <details class="w3-score-details">
-      <summary class="hint">展开/收起评分子项</summary>
+    <details class="w3-score-details ctl-details">
+      <summary class="hint"><SummaryChevron />展开/收起评分子项</summary>
       <div class="table-wrap">
         <table class="data w3-score-table">
           <thead>
@@ -257,8 +257,8 @@ onMounted(() => {
       </div>
     </details>
 
-    <details class="w3-dim-details">
-      <summary class="hint">评分维度管理</summary>
+    <details class="w3-dim-details ctl-details">
+      <summary class="hint"><SummaryChevron />评分维度管理</summary>
       <template v-for="axis in ['desirability', 'implementability']" :key="axis">
         <div class="hint w3-dim-title">{{ axis === 'desirability' ? '合意性维度' : '可实施性维度' }}</div>
         <div v-for="(dimension, index) in (dimensions[axis] || [])" :key="dimension.key" class="w3-dim-row">

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { SummaryChevron } from '../../components/controls'
 import { useWork4Store } from '../../stores/work4'
 
 const FALLBACK_PROMPT_NEEDS = {
@@ -175,8 +176,9 @@ async function clearNarrative() {
 <template>
   <div class="w4-ai-draft">
     <div class="w4-ai-context-stack">
-      <details class="w4-ai-context">
+      <details class="w4-ai-context ctl-details">
         <summary>
+          <SummaryChevron />
           <span>基于：{{ preview || '当前 4P 上游数据' }}</span>
           <span v-if="preview" class="w4-ai-context-more">…</span>
         </summary>

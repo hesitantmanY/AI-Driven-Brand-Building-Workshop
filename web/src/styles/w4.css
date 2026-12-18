@@ -665,7 +665,6 @@ button.w4-btn--danger:hover {
   font-family: var(--font-mono);
   font-size: 11px;
   cursor: pointer;
-  list-style-position: inside;
 }
 
 .w4-ai-context-more {
