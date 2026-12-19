@@ -67,6 +67,20 @@
   margin-top: 6px;
 }
 
+/* bin.vue 默认 40px；风险 chip 内与 W4 伙伴 chip 同档收成 28px 保持行高紧凑。 */
+.rec-chip-row .bin-delete.bin-delete--sm {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+}
+
+/* .chip button:hover 会把图标改成 warn，红底上对比度不足；bin 图标始终纸色。 */
+.rec-chip-row .bin-delete,
+.rec-chip-row .bin-delete:hover,
+.rec-chip-row .bin-delete:focus-visible {
+  color: var(--color-paper);
+}
+
 /* Operational chrome — not part of the printed deliverable. */
 @media print {
   .rec-ai,

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useWork1Store } from '../../stores/work1'
+import { DeleteBinButton } from '../../components/controls'
 import W1RecommendationsAiDraft from './W1RecommendationsAiDraft.vue'
 
 /* 1.8 策略建议 — complete Vue slice. Runtime state stays the persistence
@@ -113,13 +114,11 @@ async function removeRisk(index, risk, event) {
           <div class="chip-row rec-chip-row">
             <span v-for="(risk, index) in risks" :key="`risk-${index}-${risk}`" class="chip">
               {{ risk }}
-              <button
-                type="button"
-                class="chip-remove"
-                :aria-label="`删除风险：${risk}`"
-                :title="`删除风险：${risk}`"
-                @click="removeRisk(index, risk, $event)"
-              >×</button>
+              <DeleteBinButton
+                small
+                :label="`删除风险：${risk}`"
+                @trigger="removeRisk(index, risk, $event)"
+              />
             </span>
             <input
               class="values-tag-input"
